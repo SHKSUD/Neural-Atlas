@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body { 
+    @apply bg-slate-950 text-slate-200 font-sans antialiased min-h-screen selection:bg-neon-blue selection:text-white pb-28;
+    background-image:
+      radial-gradient(circle at 15% 0%, rgba(59, 130, 246, 0.10), transparent 35%),
+      radial-gradient(circle at 85% 5%, rgba(168, 85, 247, 0.08), transparent 35%);
+    background-attachment: fixed;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply bg-slate-900/75 backdrop-blur-md border border-slate-800/80 shadow-lg;
+  }
+  .cyber-card {
+    @apply transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-slate-600 hover:shadow-[0_12px_24px_-8px_rgba(59,130,246,0.22)];
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+.scroll-fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+}
+
+::-webkit-scrollbar { width: 8px; height: 6px; }
+::-webkit-scrollbar-track { background: #020617; }
+::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #475569; }
