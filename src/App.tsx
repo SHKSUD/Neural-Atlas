@@ -1,20 +1,15 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { engineers as baseEngineers, companies as baseCompanies, creators as baseCreators } from './data';
-
-type TabType = 'engineers' | 'companies' | 'creators' | 'feed';
-type PortalSource = 'All' | 'Pioneer Blogs' | 'TechCrunch' | 'Hacker News' | 'The Verge' | 'MIT Tech Review' | 'Hugging Face' | 'arXiv';
-type ViewMode = 'grid' | 'compact';
-
-interface FeedItem {
-  id: string;
-  source: Exclude<PortalSource, 'All'>;
-  title: string;
-  url: string;
-  summary: string;
-  publishedAt: string;
-  author?: string;
-  points?: number;
-}
+import { CANON_BY_HANDLE } from './data/canon';
+import { startups as baseStartups } from './data/startups';
+import { builderTracks as baseTracks } from './data/tracks';
+import { StartupsView } from './components/StartupsView';
+import { StartupModal } from './components/StartupModal';
+import { BuilderTracksView } from './components/BuilderTracksView';
+import { TrackDetailModal } from './components/TrackDetailModal';
+import { CustomTray } from './components/CustomTray';
+import { CodeRepoIcon, DownloadIcon, PaperIcon, TalkIcon, UploadIcon } from './components/Icons';
+import type { BuilderTrack, FeedItem, PeopleKind, PortalSource, StartupTeardown, TabType, ViewMode } from './types';
 
 const engineerFilters = ['All', 'Architecture', 'Scaling', 'Infrastructure', 'Reasoning', 'Safety', 'Open Source', 'Robotics', 'Education', 'Foundations', 'Leadership', 'Vision', 'Embodied AI', 'Evaluation', 'Policy', 'Mechanistic Interpretability'];
 const companyFilters = ['All', 'Frontier', 'Open Source', 'Infrastructure', 'Edge'];
@@ -244,7 +239,8 @@ const Card = ({ item, isAdded, isFollowed, hasNote, mentionCount, onToggle, onTo
 };
 
 export default function App() {
-  const [tab, setTab] = useState<TabType>('engineers');
+  const [tab, setTab] = useState<TabType>('people');
+  const [peopleKind, setPeopleKind] = useState<PeopleKind>('engineers');
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadStored<ViewMode>('ai_universe_view', 'grid'));
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All');
@@ -283,9 +279,17 @@ export default function App() {
   const [customItems, setCustomItems] = useState<{ engineers: any[]; companies: any[]; creators: any[] }>(() =>
     loadStored('ai_universe_custom', { engineers: [], companies: [], creators: [] })
   );
+  const [studiedStartups, setStudiedStartups] = useState<Set<string>>(() =>
+    new Set(loadStored<string[]>('ai_universe_studied_startups', []))
+  );
+  const [completedMilestones, setCompletedMilestones] = useState<Record<string, boolean>>(() =>
+    loadStored<Record<string, boolean>>('ai_universe_milestones', {})
+  );
 
   const [isTrayOpen, setIsTrayOpen] = useState(false);
   const [detailItem, setDetailItem] = useState<any | null>(null);
+  const [detailStartup, setDetailStartup] = useState<StartupTeardown | null>(null);
+  const [detailTrack, setDetailTrack] = useState<BuilderTrack | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [diskSyncStatus, setDiskSyncStatus] = useState<'loading' | 'saved' | 'saving' | 'offline'>('loading');
@@ -299,7 +303,7 @@ export default function App() {
   );
 
   const [newForm, setNewForm] = useState({
-    category: 'engineers' as Exclude<TabType, 'feed'>,
+    category: 'engineers' as Exclude<PeopleKind, 'all'>,
     name: '',
     affiliation: '',
     xHandle: '',
@@ -315,6 +319,8 @@ export default function App() {
   useEffect(() => { saveStored('ai_universe_bookmarks', [...bookmarks]); }, [bookmarks]);
   useEffect(() => { saveStored('ai_universe_watchlist', watchlist); }, [watchlist]);
   useEffect(() => { saveStored('ai_universe_saved_lists', savedLists); }, [savedLists]);
+  useEffect(() => { saveStored('ai_universe_studied_startups', [...studiedStartups]); }, [studiedStartups]);
+  useEffect(() => { saveStored('ai_universe_milestones', completedMilestones); }, [completedMilestones]);
 
   // Hydrate workspace state from local disk (/api/state) on mount
   useEffect(() => {
@@ -334,6 +340,8 @@ export default function App() {
           if (Array.isArray(s.bookmarks)) setBookmarks(new Set(s.bookmarks));
           if (Array.isArray(s.watchlist)) setWatchlist(s.watchlist);
           if (s.savedLists && typeof s.savedLists === 'object') setSavedLists(s.savedLists);
+          if (Array.isArray(s.studiedStartups)) setStudiedStartups(new Set(s.studiedStartups));
+          if (s.completedMilestones && typeof s.completedMilestones === 'object') setCompletedMilestones(s.completedMilestones);
           diskHydratedRef.current = true;
           setDiskSyncStatus('saved');
         } else {
@@ -344,7 +352,7 @@ export default function App() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              version: 2,
+              version: 4,
               updatedAt: new Date().toISOString(),
               viewMode,
               tray: [...tray],
@@ -354,6 +362,8 @@ export default function App() {
               bookmarks: [...bookmarks],
               watchlist,
               savedLists,
+              studiedStartups: [...studiedStartups],
+              completedMilestones,
             }),
           })
             .then(r => { if (active) setDiskSyncStatus(r.ok ? 'saved' : 'offline'); })
@@ -383,7 +393,7 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          version: 2,
+          version: 4,
           updatedAt: new Date().toISOString(),
           viewMode,
           tray: [...tray],
@@ -393,6 +403,8 @@ export default function App() {
           bookmarks: [...bookmarks],
           watchlist,
           savedLists,
+          studiedStartups: [...studiedStartups],
+          completedMilestones,
         }),
       })
         .then(r => setDiskSyncStatus(r.ok ? 'saved' : 'offline'))
@@ -400,10 +412,10 @@ export default function App() {
     }, 400);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, tray, followed, notes, customItems, bookmarks, watchlist, savedLists]);
+  }, [viewMode, tray, followed, notes, customItems, bookmarks, watchlist, savedLists, studiedStartups, completedMilestones]);
 
   useEffect(() => {
-    const isOpen = Boolean(detailItem || isAddOpen);
+    const isOpen = Boolean(detailItem || detailStartup || detailTrack || isAddOpen);
     document.body.style.overflow = isOpen ? 'hidden' : '';
 
     if (isOpen) {
@@ -427,7 +439,7 @@ export default function App() {
       lastFocusedRef.current = null;
     }
     return () => { document.body.style.overflow = ''; };
-  }, [detailItem, isAddOpen]);
+  }, [detailItem, detailStartup, detailTrack, isAddOpen]);
 
   const handleModalKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Tab' || !modalRef.current) return;
@@ -466,29 +478,31 @@ export default function App() {
         searchInputRef.current?.focus();
       } else if (e.key === 'Escape') {
         if (detailItem) setDetailItem(null);
+        else if (detailStartup) setDetailStartup(null);
+        else if (detailTrack) setDetailTrack(null);
         else if (isAddOpen) setIsAddOpen(false);
         else if (isTrayOpen) setIsTrayOpen(false);
         else if (inInput && target) target.blur();
       } else if (!inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (e.key === '1') { setTab('engineers'); setFilter('All'); }
-        if (e.key === '2') { setTab('companies'); setFilter('All'); }
-        if (e.key === '3') { setTab('creators'); setFilter('All'); }
-        if (e.key === '4') { setTab('feed'); }
+        if (e.key === '1') { setTab('people'); setFilter('All'); }
+        if (e.key === '2') { setTab('feed'); }
+        if (e.key === '3') { setTab('startups'); }
+        if (e.key === '4') { setTab('tracks'); }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [detailItem, isAddOpen, isTrayOpen]);
+  }, [detailItem, detailStartup, detailTrack, isAddOpen, isTrayOpen]);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(prev => (prev === msg ? null : prev)), 2400);
   };
 
-  const engineers = useMemo(() => [...customItems.engineers, ...baseEngineers], [customItems.engineers]);
-  const companies = useMemo(() => [...customItems.companies, ...baseCompanies], [customItems.companies]);
-  const creators = useMemo(() => [...customItems.creators, ...baseCreators], [customItems.creators]);
-  const allEntities = useMemo(() => [...companies, ...engineers, ...creators], [companies, engineers, creators]);
+  const engineers = useMemo(() => [...customItems.engineers, ...baseEngineers].map(e => ({ ...e, _kind: 'engineers' as const })), [customItems.engineers]);
+  const companies = useMemo(() => [...customItems.companies, ...baseCompanies].map(c => ({ ...c, _kind: 'companies' as const })), [customItems.companies]);
+  const creators = useMemo(() => [...customItems.creators, ...baseCreators].map(c => ({ ...c, _kind: 'creators' as const })), [customItems.creators]);
+  const allEntities = useMemo(() => [...engineers, ...companies, ...creators], [companies, engineers, creators]);
   const entityByHandle = useMemo(() => {
     const map: Record<string, any> = {};
     allEntities.forEach(e => { if (!map[e.xHandle]) map[e.xHandle] = e; });
@@ -596,9 +610,133 @@ export default function App() {
     showToast(`Added "${pack.name}" (${pack.handles.length} handles) to tray`);
   };
 
+  const handleToggleStudied = (id: string) => {
+    setStudiedStartups(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleAddFoundersToTray = (startup: StartupTeardown) => {
+    setTray(prev => {
+      const next = new Set(prev);
+      startup.founderHandles.forEach(h => next.add(h));
+      return next;
+    });
+    showToast(`Added ${startup.name} founders (${startup.founderHandles.length}) to tray`);
+  };
+
+  const startupsById = useMemo(() => {
+    const map: Record<string, StartupTeardown> = {};
+    baseStartups.forEach(s => { map[s.id] = s; });
+    return map;
+  }, []);
+
+  const tracksById = useMemo(() => {
+    const map: Record<string, BuilderTrack> = {};
+    baseTracks.forEach(t => { map[t.id] = t; });
+    return map;
+  }, []);
+
+  const handleToggleMilestone = (milestoneId: string) => {
+    setCompletedMilestones(prev => ({
+      ...prev,
+      [milestoneId]: !prev[milestoneId],
+    }));
+  };
+
+  const handleSetTrackMilestones = (track: BuilderTrack, complete: boolean) => {
+    setCompletedMilestones(prev => {
+      const next = { ...prev };
+      track.milestones.forEach(m => {
+        next[m.id] = complete;
+      });
+      return next;
+    });
+    showToast(complete ? `Marked "${track.title}" built` : `Reset milestones for "${track.title}"`);
+  };
+
+  const handleCopyTrackSpec = async (track: BuilderTrack) => {
+    try {
+      await navigator.clipboard.writeText(track.starterSpecMarkdown);
+      showToast(`Copied GEMINI.md / CLAUDE.md spec for "${track.title}"`);
+    } catch {
+      showToast('Clipboard copy failed — use Download instead');
+    }
+  };
+
+  const handleDownloadTrackSpec = (track: BuilderTrack, filename: 'GEMINI.md' | 'CLAUDE.md') => {
+    const blob = new Blob([track.starterSpecMarkdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${track.id}-${filename}`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${track.id}-${filename}`);
+  };
+
+  const handleAddHandlesToTray = (handles: string[], label: string) => {
+    setTray(prev => {
+      const next = new Set(prev);
+      handles.forEach(h => next.add(h));
+      return next;
+    });
+    showToast(`Added ${handles.length} handles from "${label}" to X Tray`);
+  };
+
+  const openPersonCrossWing = (person: any) => {
+    setSearch('');
+    setTab('people');
+    setDetailItem(person);
+  };
+
+  const openStartupCrossWing = (startup: StartupTeardown) => {
+    setSearch('');
+    setTab('startups');
+    setDetailStartup(startup);
+  };
+
+  const openTrackCrossWing = (track: BuilderTrack) => {
+    setSearch('');
+    setTab('tracks');
+    setDetailTrack(track);
+  };
+
+  const builtTracksCount = useMemo(
+    () =>
+      baseTracks.filter(
+        t => t.milestones.length > 0 && t.milestones.every(m => Boolean(completedMilestones[m.id]))
+      ).length,
+    [completedMilestones]
+  );
+
+  const completedMilestonesCount = useMemo(
+    () =>
+      baseTracks.reduce(
+        (acc, t) => acc + t.milestones.filter(m => Boolean(completedMilestones[m.id])).length,
+        0
+      ),
+    [completedMilestones]
+  );
+
+  const totalMilestonesCount = useMemo(
+    () => baseTracks.reduce((acc, t) => acc + t.milestones.length, 0),
+    []
+  );
+
   const activeCategoryList = useMemo(
-    () => (tab === 'engineers' ? engineers : tab === 'companies' ? companies : creators),
-    [tab, engineers, companies, creators]
+    () =>
+      peopleKind === 'all'
+        ? allEntities
+        : peopleKind === 'engineers'
+        ? engineers
+        : peopleKind === 'companies'
+        ? companies
+        : creators,
+    [peopleKind, allEntities, engineers, companies, creators]
   );
 
   // Category counts for the 1-click filter pill bar (synced with Hide Followed)
@@ -608,11 +746,11 @@ export default function App() {
       : activeCategoryList;
     const counts: Record<string, number> = { All: baseList.length };
     for (const item of baseList) {
-      const key = tab === 'companies' ? item.tier : item.impactArea;
+      const key = item._kind === 'companies' ? item.tier : item.impactArea;
       counts[key] = (counts[key] || 0) + 1;
     }
     return counts;
-  }, [activeCategoryList, tab, hideFollowed, followed]);
+  }, [activeCategoryList, hideFollowed, followed]);
 
   const portalCounts = useMemo(() => {
     const counts: Record<string, number> = { All: enrichedFeeds.length };
@@ -631,7 +769,7 @@ export default function App() {
       );
     }
     if (filter !== 'All') {
-      data = data.filter(item => (tab === 'companies' ? item.tier : item.impactArea) === filter);
+      data = data.filter(item => (item._kind === 'companies' ? item.tier : item.impactArea) === filter);
     }
     if (hideFollowed) {
       data = data.filter(item => !followed.has(item.xHandle));
@@ -644,7 +782,7 @@ export default function App() {
       data = [...data].sort((a, b) => (mentionsByHandle[b.xHandle]?.length || 0) - (mentionsByHandle[a.xHandle]?.length || 0));
     }
     return data;
-  }, [activeCategoryList, tab, search, filter, sortBy, hideFollowed, followed, mentionsByHandle]);
+  }, [activeCategoryList, search, filter, sortBy, hideFollowed, followed, mentionsByHandle]);
 
   const filteredFeeds = useMemo(() => {
     let list = enrichedFeeds;
@@ -729,7 +867,8 @@ export default function App() {
       ...prev,
       [newForm.category]: [entry, ...prev[newForm.category]]
     }));
-    setTab(newForm.category);
+    setTab('people');
+    setPeopleKind(newForm.category);
     setFilter('All');
     setIsAddOpen(false);
     setNewForm({ category: 'engineers', name: '', affiliation: '', xHandle: '', tag: 'Architecture', description: '' });
@@ -786,7 +925,7 @@ export default function App() {
 
   const handleExportBackup = () => {
     const payload = {
-      version: 2,
+      version: 4,
       exportedAt: new Date().toISOString(),
       tray: [...tray],
       followed: [...followed],
@@ -794,7 +933,9 @@ export default function App() {
       customItems,
       bookmarks: [...bookmarks],
       watchlist,
-      savedLists
+      savedLists,
+      studiedStartups: [...studiedStartups],
+      completedMilestones,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -820,6 +961,8 @@ export default function App() {
         if (Array.isArray(data.bookmarks)) setBookmarks(new Set(data.bookmarks));
         if (Array.isArray(data.watchlist)) setWatchlist(data.watchlist);
         if (data.savedLists && typeof data.savedLists === 'object') setSavedLists(data.savedLists);
+        if (Array.isArray(data.studiedStartups)) setStudiedStartups(new Set(data.studiedStartups));
+        if (data.completedMilestones && typeof data.completedMilestones === 'object') setCompletedMilestones(data.completedMilestones);
         showToast('Restored workspace from JSON backup');
       } catch {
         showToast('Invalid backup JSON file');
@@ -835,8 +978,23 @@ export default function App() {
   );
 
   const totalUnique = new Set(allEntities.map(x => x.xHandle)).size;
-  const currentFilters = tab === 'engineers' ? engineerFilters : tab === 'companies' ? companyFilters : creatorFilters;
+  const currentFilters =
+    peopleKind === 'engineers'
+      ? engineerFilters
+      : peopleKind === 'companies'
+      ? companyFilters
+      : peopleKind === 'creators'
+      ? creatorFilters
+      : ['All'];
   const detailMentions = detailItem ? (mentionsByHandle[detailItem.xHandle] || []) : [];
+  const detailCanon = detailItem ? CANON_BY_HANDLE[detailItem.xHandle] : undefined;
+  const detailRelatedStartups = useMemo(
+    () =>
+      detailItem
+        ? baseStartups.filter(s => s.founderHandles.includes(detailItem.xHandle))
+        : [],
+    [detailItem]
+  );
   const latestHeadline = enrichedFeeds[0];
 
   return (
@@ -865,11 +1023,32 @@ export default function App() {
             </div>
           </div>
 
-          {/* Compact Telemetry & Workspace Controls */}
+          {/* Compact Dual Progress Telemetry & Workspace Controls */}
           <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-mono shrink-0">
-            <span className="px-2 py-1 rounded-lg bg-sky-950/40 border border-sky-800/50 text-sky-300 flex items-center gap-1" title="Followed accounts">
-              ✓ {followed.size}/{totalUnique}
-            </span>
+            <button
+              type="button"
+              onClick={() => setTab('people')}
+              className="px-2 py-1 rounded-lg bg-sky-950/40 hover:bg-sky-950/70 border border-sky-800/50 text-sky-300 flex items-center gap-1 transition-colors"
+              title="Connected profiles followed"
+            >
+              ✓ {followed.size}/{totalUnique} <span className="hidden sm:inline text-sky-400/80">Connected</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('startups')}
+              className="hidden md:flex px-2 py-1 rounded-lg bg-violet-950/40 hover:bg-violet-950/70 border border-violet-800/50 text-violet-300 items-center gap-1 transition-colors"
+              title="Startup stack teardowns studied"
+            >
+              ⚡ {studiedStartups.size}/{baseStartups.length} <span className="hidden lg:inline text-violet-400/80">Studied</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('tracks')}
+              className="px-2 py-1 rounded-lg bg-emerald-950/40 hover:bg-emerald-950/70 border border-emerald-800/50 text-emerald-300 flex items-center gap-1 transition-colors"
+              title={`Builder Tracks built (${completedMilestonesCount}/${totalMilestonesCount} milestones completed)`}
+            >
+              🛠 {builtTracksCount}/{baseTracks.length} <span className="hidden sm:inline text-emerald-400/80">Built</span>
+            </button>
             <span
               title={
                 diskSyncStatus === 'saved'
@@ -887,7 +1066,7 @@ export default function App() {
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${diskSyncStatus === 'saved' ? 'bg-emerald-400' : diskSyncStatus === 'saving' ? 'bg-amber-400 animate-pulse' : 'bg-slate-500'}`}></span>
-              {diskSyncStatus === 'saved' ? 'Disk' : diskSyncStatus === 'saving' ? 'Saving' : 'Local'}
+              <span className="hidden sm:inline">{diskSyncStatus === 'saved' ? 'Disk' : diskSyncStatus === 'saving' ? 'Saving' : 'Local'}</span>
             </span>
             <button onClick={() => setIsAddOpen(true)} className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-neon-blue hover:bg-blue-600 text-white font-sans font-semibold transition-colors shadow-sm">
               + Add
@@ -898,23 +1077,23 @@ export default function App() {
               title="Export workspace JSON backup"
               className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 font-sans text-xs transition-colors"
             >
-              ⬇
+              <DownloadIcon className="w-3.5 h-3.5" />
             </button>
             <label
               aria-label="Restore workspace from JSON backup"
               title="Restore workspace from JSON backup"
               className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 font-sans text-xs transition-colors cursor-pointer"
             >
-              ⬆
+              <UploadIcon className="w-3.5 h-3.5" />
               <input type="file" accept=".json" onChange={handleImportBackup} className="hidden" />
             </label>
           </div>
         </div>
       </header>
 
-      <main className="flex-grow max-w-7xl mx-auto px-4 py-3.5 w-full pb-28">
-        {/* Live Pulse Ticker Strip on Directory Tabs */}
-        {tab !== 'feed' && latestHeadline && (
+      <main className={`flex-grow max-w-7xl mx-auto px-4 py-3.5 w-full transition-[padding] duration-200 ${isTrayOpen ? 'pb-80' : 'pb-24'}`}>
+        {/* Live Pulse Ticker Strip on People Tab */}
+        {tab === 'people' && latestHeadline && (
           <div className="mb-2.5 px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800/90 flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px] font-bold uppercase shrink-0 flex items-center gap-1.5">
@@ -931,8 +1110,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Starter Packs Strip (Directory Tabs only; collapsed by default on mobile) */}
-        {tab !== 'feed' && (
+        {/* Starter Packs Strip (People Tab only; collapsed by default on mobile) */}
+        {tab === 'people' && (
           <div className="mb-2.5">
             <div className="flex items-center justify-between md:hidden mb-1.5">
               <button
@@ -959,54 +1138,142 @@ export default function App() {
           </div>
         )}
 
-        {/* Dedicated Tabs Row + Search/Controls Toolbar */}
+        {/* Two-Wing Grouped Primary Navigation + Contextual Search/Controls Toolbar */}
         <div className="flex flex-col gap-2.5 mb-3">
-          <div className="flex flex-wrap p-1 bg-slate-900/90 rounded-xl border border-slate-800 gap-1 w-full lg:w-fit">
-            <button onClick={() => { setTab('engineers'); setFilter('All'); }} className={`px-3.5 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${tab === 'engineers' ? 'bg-slate-800 text-white shadow-sm ring-1 ring-slate-700' : 'text-slate-400 hover:text-white'}`}>
-              Engineers <span className="px-1.5 py-0.5 rounded bg-slate-950/60 text-[11px] font-mono text-slate-400">{engineers.length}</span>
-            </button>
-            <button onClick={() => { setTab('companies'); setFilter('All'); }} className={`px-3.5 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${tab === 'companies' ? 'bg-slate-800 text-white shadow-sm ring-1 ring-slate-700' : 'text-slate-400 hover:text-white'}`}>
-              Companies <span className="px-1.5 py-0.5 rounded bg-slate-950/60 text-[11px] font-mono text-slate-400">{companies.length}</span>
-            </button>
-            <button onClick={() => { setTab('creators'); setFilter('All'); }} className={`px-3.5 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${tab === 'creators' ? 'bg-slate-800 text-white shadow-sm ring-1 ring-slate-700' : 'text-slate-400 hover:text-white'}`}>
-              Creators <span className="px-1.5 py-0.5 rounded bg-slate-950/60 text-[11px] font-mono text-slate-400">{creators.length}</span>
-            </button>
-            <button onClick={() => setTab('feed')} className={`px-3.5 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${tab === 'feed' ? 'bg-neon-blue/20 text-neon-blue shadow-sm ring-1 ring-neon-blue/50' : 'text-slate-300 hover:text-white'}`}>
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              Live Portal Feed <span className="px-1.5 py-0.5 rounded bg-slate-950/60 text-[11px] font-mono">{feedItems.length}</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Wing A: Connect & Pulse */}
+            <div className="flex items-center p-1 bg-slate-900/90 rounded-xl border border-slate-800 gap-1" role="tablist" aria-label="Connect and Pulse">
+              <span className="hidden xl:inline text-[10px] font-mono uppercase tracking-wider text-sky-400/80 px-2">
+                Connect
+              </span>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'people'}
+                onClick={() => { setTab('people'); setFilter('All'); }}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                  tab === 'people'
+                    ? 'bg-slate-800 text-white shadow-sm ring-1 ring-sky-500/50'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                People <span className="px-1.5 py-0.5 rounded bg-slate-950/60 text-[11px] font-mono text-slate-300">{allEntities.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'feed'}
+                onClick={() => setTab('feed')}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                  tab === 'feed'
+                    ? 'bg-neon-blue/20 text-neon-blue shadow-sm ring-1 ring-neon-blue/50'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                Live Feed <span className="px-1.5 py-0.5 rounded bg-slate-950/60 text-[11px] font-mono">{feedItems.length}</span>
+              </button>
+            </div>
+
+            {/* Wing B: Learn & Build */}
+            <div className="flex items-center p-1 bg-slate-900/90 rounded-xl border border-slate-800 gap-1" role="tablist" aria-label="Learn and Build">
+              <span className="hidden xl:inline text-[10px] font-mono uppercase tracking-wider text-violet-400/80 px-2">
+                Build
+              </span>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'startups'}
+                onClick={() => setTab('startups')}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                  tab === 'startups'
+                    ? 'bg-violet-500/20 text-violet-200 shadow-sm ring-1 ring-violet-500/50'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Startups & Stacks <span className="px-1.5 py-0.5 rounded bg-slate-950/60 text-[11px] font-mono">{baseStartups.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'tracks'}
+                onClick={() => setTab('tracks')}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                  tab === 'tracks'
+                    ? 'bg-emerald-500/20 text-emerald-200 shadow-sm ring-1 ring-emerald-500/50'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Builder Tracks <span className="px-1.5 py-0.5 rounded bg-slate-950/60 text-[11px] font-mono">{baseTracks.length}</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Search Input with '/' Shortcut & Clear Button */}
-            <div className="relative flex-grow sm:flex-grow-0 sm:w-64">
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={search}
-                onChange={e => {
-                  let next = e.target.value;
-                  if (slashFocusAtRef.current && Date.now() - slashFocusAtRef.current < 150 && next.startsWith('/') && search === '') {
-                    next = next.slice(1);
-                    slashFocusAtRef.current = 0;
-                  }
-                  setSearch(next);
-                }}
-                placeholder={tab === 'feed' ? 'Search articles, labs, people...' : 'Search names, handles, bio...'}
-                className="w-full pl-3.5 pr-12 py-2 bg-slate-900 border border-slate-700/80 rounded-xl text-xs sm:text-sm text-white focus:ring-2 focus:ring-neon-blue outline-none"
-              />
-              {search ? (
-                <button onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded bg-slate-800">
-                  ✕
-                </button>
-              ) : (
-                <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-800/90 border border-slate-700 rounded pointer-events-none">
-                  /
-                </kbd>
-              )}
-            </div>
+            {/* Inline People Kind Switcher (Preserves exact Engineers / Companies / Creators counts) */}
+            {tab === 'people' && (
+              <div className="flex items-center p-0.5 bg-slate-900 border border-slate-800 rounded-xl gap-0.5 overflow-x-auto no-scrollbar max-w-full">
+                {(
+                  [
+                    { id: 'all', label: 'All', count: allEntities.length },
+                    { id: 'engineers', label: 'Engineers', count: engineers.length },
+                    { id: 'companies', label: 'Companies', count: companies.length },
+                    { id: 'creators', label: 'Creators', count: creators.length },
+                  ] as const
+                ).map(k => (
+                  <button
+                    key={k.id}
+                    type="button"
+                    onClick={() => { setPeopleKind(k.id); setFilter('All'); }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors flex items-center gap-1 ${
+                      peopleKind === k.id
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {k.label} <span className="text-[10px] font-mono text-slate-400">{k.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
-            {tab !== 'feed' ? (
+            {/* Search Input with '/' Shortcut & Clear Button */}
+            {tab !== 'tracks' && (
+              <div className="relative flex-grow sm:flex-grow-0 sm:w-64">
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={search}
+                  onChange={e => {
+                    let next = e.target.value;
+                    if (slashFocusAtRef.current && Date.now() - slashFocusAtRef.current < 150 && next.startsWith('/') && search === '') {
+                      next = next.slice(1);
+                      slashFocusAtRef.current = 0;
+                    }
+                    setSearch(next);
+                  }}
+                  placeholder={
+                    tab === 'feed'
+                      ? 'Search articles, labs, people...'
+                      : tab === 'startups'
+                      ? 'Search startups, models, stacks...'
+                      : 'Search names, handles, bio...'
+                  }
+                  className="w-full pl-3.5 pr-12 py-2 bg-slate-900 border border-slate-700/80 rounded-xl text-xs sm:text-sm text-white focus:ring-2 focus:ring-neon-blue outline-none"
+                />
+                {search ? (
+                  <button onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded bg-slate-800">
+                    ✕
+                  </button>
+                ) : (
+                  <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-800/90 border border-slate-700 rounded pointer-events-none">
+                    /
+                  </kbd>
+                )}
+              </div>
+            )}
+
+            {tab === 'people' && (
               <>
                 <select value={sortBy} onChange={e => setSortBy(e.target.value as any)} className="px-3 py-2 bg-slate-900 border border-slate-700/80 rounded-xl text-xs text-slate-200 focus:ring-2 focus:ring-neon-blue outline-none cursor-pointer">
                   <option value="default">Sort: Default</option>
@@ -1024,7 +1291,9 @@ export default function App() {
                   ⚡ Select All ({filteredData.length})
                 </button>
               </>
-            ) : (
+            )}
+
+            {tab === 'feed' && (
               <>
                 <button
                   onClick={() => setOnlyMyEcosystem(!onlyMyEcosystem)}
@@ -1055,27 +1324,29 @@ export default function App() {
             )}
 
             {/* Grid vs Compact View Toggle */}
-            <div className="flex p-0.5 bg-slate-900 border border-slate-700/80 rounded-xl shrink-0">
-              <button
-                onClick={() => setViewMode('grid')}
-                title="Cards Grid View"
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${viewMode === 'grid' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}`}
-              >
-                ⊞ Grid
-              </button>
-              <button
-                onClick={() => setViewMode('compact')}
-                title="High-Density Compact View"
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${viewMode === 'compact' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}`}
-              >
-                ☰ Compact
-              </button>
-            </div>
+            {tab !== 'tracks' && (
+              <div className="flex p-0.5 bg-slate-900 border border-slate-700/80 rounded-xl shrink-0">
+                <button
+                  onClick={() => setViewMode('grid')}
+                  title="Cards Grid View"
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${viewMode === 'grid' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}`}
+                >
+                  ⊞ Grid
+                </button>
+                <button
+                  onClick={() => setViewMode('compact')}
+                  title="High-Density Compact View"
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${viewMode === 'compact' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'}`}
+                >
+                  ☰ Compact
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 1-Click Interactive Category Pill Strip (For Directory Tabs) */}
-        {tab !== 'feed' && (
+        {/* 1-Click Interactive Category Pill Strip (For People sub-kinds) */}
+        {tab === 'people' && peopleKind !== 'all' && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-right pr-8 pb-2 mb-5">
             {currentFilters.map(opt => {
               const count = filterCounts[opt] || 0;
@@ -1092,7 +1363,7 @@ export default function App() {
                   }`}
                 >
                   {opt}
-                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${active ? 'bg-neon-blue/30 text-sky-200' : 'bg-slate-950/70 text-slate-500'}`}>
+                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${active ? 'bg-neon-blue/30 text-sky-200' : 'bg-slate-950/70 text-slate-400'}`}>
                     {count}
                   </span>
                 </button>
@@ -1101,8 +1372,31 @@ export default function App() {
           </div>
         )}
 
-        {/* Main Content: Either Directory OR Live Portal Feed */}
-        {tab === 'feed' ? (
+        {/* Main Content: Wing A (People | Live Feed) OR Wing B (Startups & Stacks | Builder Tracks) */}
+        {tab === 'startups' ? (
+          <StartupsView
+            startups={baseStartups}
+            search={search}
+            viewMode={viewMode}
+            studiedStartups={studiedStartups}
+            tray={tray}
+            onToggleStudied={handleToggleStudied}
+            onAddFoundersToTray={handleAddFoundersToTray}
+            onSelectStartup={setDetailStartup}
+            onClearSearch={() => setSearch('')}
+          />
+        ) : tab === 'tracks' ? (
+          <BuilderTracksView
+            tracks={baseTracks}
+            startupsById={startupsById}
+            search={search}
+            viewMode={viewMode}
+            completedMilestones={completedMilestones}
+            onOpenTrack={setDetailTrack}
+            onCopySpec={handleCopyTrackSpec}
+            onDownloadSpec={handleDownloadTrackSpec}
+          />
+        ) : tab === 'feed' ? (
           <div>
             {/* Keyword Watchlist Bar (Collapsible on Mobile) */}
             <div className="mb-3">
@@ -1393,7 +1687,7 @@ export default function App() {
               <Card
                 key={item.id || item.xHandle}
                 item={item}
-                type={tab}
+                type={item._kind || (peopleKind === 'all' ? 'engineers' : peopleKind)}
                 isAdded={tray.has(item.xHandle)}
                 isFollowed={followed.has(item.xHandle)}
                 hasNote={Boolean(notes[item.xHandle]?.trim())}
@@ -1436,6 +1730,136 @@ export default function App() {
               </span>
             </div>
             {detailItem.description && <p className="text-sm text-slate-300 mb-5 leading-relaxed">{detailItem.description}</p>}
+
+            {/* Artifact Canon (Seminal Paper, Flagship Repo, Essential Talk) */}
+            {detailCanon && (
+              <div className="mb-5">
+                <label className="block text-xs font-mono uppercase text-violet-300 mb-2">
+                  Artifact Canon
+                </label>
+                <div className="space-y-2">
+                  {detailCanon.seminalPaper && (
+                    <a
+                      href={detailCanon.seminalPaper.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block p-3 rounded-xl bg-slate-950/90 border border-slate-800 hover:border-violet-500/60 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-sky-400 mb-1">
+                        <span className="inline-flex items-center gap-1.5">
+                          <PaperIcon className="w-3.5 h-3.5" /> Seminal Paper
+                        </span>
+                        {detailCanon.seminalPaper.year && <span className="text-slate-400">{detailCanon.seminalPaper.year} ↗</span>}
+                      </div>
+                      <p className="text-xs font-semibold text-white mb-0.5">{detailCanon.seminalPaper.title}</p>
+                      <p className="text-[11px] text-slate-400 leading-snug">{detailCanon.seminalPaper.takeaway}</p>
+                    </a>
+                  )}
+                  {detailCanon.flagshipRepo && (
+                    <a
+                      href={detailCanon.flagshipRepo.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block p-3 rounded-xl bg-slate-950/90 border border-slate-800 hover:border-emerald-500/60 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-emerald-400 mb-1">
+                        <span className="inline-flex items-center gap-1.5">
+                          <CodeRepoIcon className="w-3.5 h-3.5" /> Flagship Repo
+                        </span>
+                        <span className="text-slate-400">{detailCanon.flagshipRepo.repoSlug || detailCanon.flagshipRepo.year} ↗</span>
+                      </div>
+                      <p className="text-xs font-semibold text-white mb-0.5">{detailCanon.flagshipRepo.title}</p>
+                      <p className="text-[11px] text-slate-400 leading-snug">{detailCanon.flagshipRepo.takeaway}</p>
+                      {detailCanon.flagshipRepo.stackTags && detailCanon.flagshipRepo.stackTags.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {detailCanon.flagshipRepo.stackTags.map(tag => (
+                            <span key={tag} className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-mono">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </a>
+                  )}
+                  {detailCanon.essentialTalk && (
+                    <a
+                      href={detailCanon.essentialTalk.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block p-3 rounded-xl bg-slate-950/90 border border-slate-800 hover:border-amber-500/60 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-amber-400 mb-1">
+                        <span className="inline-flex items-center gap-1.5">
+                          <TalkIcon className="w-3.5 h-3.5" /> Essential {detailCanon.essentialTalk.format || 'Talk'}
+                        </span>
+                        {detailCanon.essentialTalk.year && <span className="text-slate-400">{detailCanon.essentialTalk.year} ↗</span>}
+                      </div>
+                      <p className="text-xs font-semibold text-white mb-0.5">{detailCanon.essentialTalk.title}</p>
+                      <p className="text-[11px] text-slate-400 leading-snug">{detailCanon.essentialTalk.takeaway}</p>
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Cross-Wing Bridge: Related Startup Stack Teardowns */}
+            {detailRelatedStartups.length > 0 && (
+              <div className="mb-5">
+                <label className="block text-xs font-mono uppercase text-slate-400 mb-2">
+                  Related Startup Stacks
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {detailRelatedStartups.map(st => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setDetailItem(null);
+                        openStartupCrossWing(st);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 border border-violet-500/40 text-xs font-medium transition-colors"
+                    >
+                      ⚡ Study {st.name} Stack ({st.cohort}) →
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Cross-Wing Bridge: Build With This Stack (Related Builder Tracks) */}
+            {(() => {
+              const matchedTrackIds = new Set<string>();
+              baseTracks.forEach(t => {
+                if (t.relatedHandles.includes(detailItem.xHandle)) matchedTrackIds.add(t.id);
+              });
+              detailRelatedStartups.forEach(st => {
+                st.relatedTrackIds.forEach(tid => matchedTrackIds.add(tid));
+              });
+              const relatedTracks = [...matchedTrackIds].map(id => tracksById[id]).filter(Boolean);
+              if (relatedTracks.length === 0) return null;
+              return (
+                <div className="mb-5">
+                  <label className="block text-xs font-mono uppercase text-emerald-400 mb-2">
+                    Build With This Stack
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {relatedTracks.map(track => (
+                      <button
+                        key={track.id}
+                        type="button"
+                        onClick={() => {
+                          setDetailItem(null);
+                          openTrackCrossWing(track);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/40 text-xs font-medium transition-colors"
+                      >
+                        🛠 {track.title} ({track.difficulty}) →
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Live Mentions in Portal Feeds */}
             <div className="mb-5">
@@ -1533,7 +1957,7 @@ export default function App() {
               <select
                 value={newForm.category}
                 onChange={e => {
-                  const cat = e.target.value as Exclude<TabType, 'feed'>;
+                  const cat = e.target.value as Exclude<PeopleKind, 'all'>;
                   const defaultTag = cat === 'companies' ? 'Frontier' : cat === 'creators' ? 'Product UI/UX' : 'Architecture';
                   setNewForm({ ...newForm, category: cat, tag: defaultTag });
                 }}
@@ -1583,142 +2007,65 @@ export default function App() {
         </div>
       )}
 
-      {/* Custom X List Tray with Interactive Handle Chips (Always accessible for Saved Lists) */}
-      {tray.size === 0 && !isTrayOpen ? (
-        <div className="fixed bottom-4 right-4 z-40">
-          <button
-            type="button"
-            onClick={() => setIsTrayOpen(true)}
-            className="glass-panel px-3.5 py-2 rounded-full border border-slate-700 hover:border-neon-blue/60 shadow-xl text-xs font-medium text-slate-200 hover:text-white flex items-center gap-2 transition-all"
-          >
-            <span>X Tray</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono text-[11px]">0</span>
-            <span className="text-slate-500">·</span>
-            <span className="text-neon-blue">Saved Lists ({Object.keys(savedLists).length}) ▴</span>
-          </button>
-        </div>
-      ) : (
-      <div className="fixed bottom-0 left-0 right-0 z-40 p-2.5 sm:p-4">
-        <div className="max-w-5xl mx-auto glass-panel rounded-2xl border border-slate-700 shadow-2xl overflow-hidden">
-          <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 bg-slate-800/90 gap-2">
-            <button
-              type="button"
-              onClick={() => setIsTrayOpen(!isTrayOpen)}
-              className="flex items-center gap-2 sm:gap-3 text-left min-w-0 flex-1 cursor-pointer group"
-            >
-              <span className="font-semibold text-xs sm:text-sm text-white group-hover:text-neon-blue transition-colors flex items-center gap-1.5 sm:gap-2 whitespace-nowrap">
-                <span className="sm:hidden">X Tray</span>
-                <span className="hidden sm:inline">Custom X List Tray</span>
-                <span className="px-2 py-0.5 rounded-full bg-neon-blue/20 text-neon-blue text-[11px] sm:text-xs font-mono">
-                  {tray.size}<span className="hidden sm:inline"> selected</span>
-                </span>
-              </span>
-              <span className="text-xs text-slate-400 hidden md:inline">
-                {isTrayOpen ? '▾ Click to collapse' : '▴ Click to manage handles & saved lists'}
-              </span>
-            </button>
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {tray.size > 0 && (
-                <>
-                  <button className="text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors flex items-center gap-1 whitespace-nowrap" onClick={() => openFollowIntents()}>
-                    🚀 Follow All
-                  </button>
-                  <button className="text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 rounded-lg bg-neon-blue hover:bg-blue-600 text-white font-semibold transition-colors whitespace-nowrap" onClick={() => { navigator.clipboard.writeText([...tray].join(' ')); showToast('Copied handles to clipboard'); }}>
-                    Copy
-                  </button>
-                </>
-              )}
-              {tray.size === 0 && isTrayOpen && (
-                <button type="button" onClick={() => setIsTrayOpen(false)} className="text-xs px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200">
-                  Close
-                </button>
-              )}
-            </div>
-          </div>
-
-          {isTrayOpen && (
-            <div className="p-4 border-t border-slate-700/50 bg-slate-900/95 space-y-3">
-              {/* Saved Named X Lists Manager */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-mono uppercase text-slate-400 mr-1">Saved Lists:</span>
-                  {Object.entries(savedLists).map(([name, list]) => (
-                    <span key={name} className="inline-flex items-center rounded-md bg-slate-800 border border-slate-700 text-xs overflow-hidden">
-                      <button
-                        onClick={() => handleLoadNamedList(name)}
-                        className="px-2.5 py-1 text-slate-200 hover:text-neon-blue font-medium transition-colors"
-                      >
-                        {name} ({list.length})
-                      </button>
-                      <button
-                        onClick={() => handleDeleteNamedList(name)}
-                        aria-label={`Delete saved list ${name}`}
-                        title="Delete saved list"
-                        className="px-2 py-1 text-slate-400 hover:text-red-400 border-l border-slate-700"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-                <form onSubmit={handleSaveNamedList} className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={listNameInput}
-                    onChange={e => setListNameInput(e.target.value)}
-                    placeholder="Save tray as list..."
-                    className="px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-md text-xs text-white outline-none focus:border-neon-blue w-36"
-                  />
-                  <button type="submit" className="px-2.5 py-1 rounded-md bg-neon-blue/20 hover:bg-neon-blue/30 text-neon-blue border border-neon-blue/40 text-xs font-semibold">
-                    Save List
-                  </button>
-                </form>
-              </div>
-
-              {/* Interactive Handle Chips */}
-              <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-slate-950/90 border border-slate-800">
-                {tray.size === 0 ? (
-                  <span className="text-xs text-slate-500">No handles selected yet. Click "+ Tray" on any card or choose a Starter Pack.</span>
-                ) : (
-                  [...tray].map(h => {
-                    const ent = entityByHandle[h];
-                    return (
-                      <span key={h} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-xs text-slate-200">
-                        <button
-                          onClick={() => ent && setDetailItem(ent)}
-                          className="hover:text-neon-blue font-mono"
-                          title={ent ? `${ent.name} (${ent.affiliation || ent.focus})` : h}
-                        >
-                          {ent ? ent.name : h} <span className="text-slate-400">{h}</span>
-                        </button>
-                        <button onClick={() => handleToggleTray(h)} aria-label={`Remove ${h} from tray`} className="text-slate-400 hover:text-red-400 ml-0.5 px-1">×</button>
-                      </span>
-                    );
-                  })
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-2 justify-between items-center pt-1">
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => { navigator.clipboard.writeText([...tray].map(h => h.replace('@', '')).join(', ')); showToast('Copied CSV handles'); }} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700">
-                    Copy CSV Handles
-                  </button>
-                  <button onClick={downloadCSV} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700">
-                    📥 Export CSV
-                  </button>
-                  <button onClick={markTrayFollowed} className="px-3 py-1.5 rounded-lg bg-sky-900/40 hover:bg-sky-900/60 text-sky-300 text-xs border border-sky-700/50">
-                    ✓ Mark Tray Followed
-                  </button>
-                </div>
-                <button onClick={() => { setTray(new Set()); setIsTrayOpen(false); }} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-red-900/50 text-slate-400 hover:text-red-400 text-xs border border-slate-700 transition-colors">
-                  Clear Tray
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      {/* Startup Stack Teardown Detail Modal */}
+      {detailStartup && (
+        <StartupModal
+          startup={detailStartup}
+          modalRef={modalRef}
+          onKeyDown={handleModalKeyDown}
+          onClose={() => setDetailStartup(null)}
+          isStudied={studiedStartups.has(detailStartup.id)}
+          onToggleStudied={handleToggleStudied}
+          entityByHandle={entityByHandle}
+          onOpenPerson={openPersonCrossWing}
+          onAddFoundersToTray={handleAddFoundersToTray}
+          tray={tray}
+          relatedTracks={detailStartup.relatedTrackIds.map(id => tracksById[id]).filter(Boolean)}
+          onOpenTrack={openTrackCrossWing}
+        />
       )}
+
+      {/* Builder Track Blueprint Detail Modal */}
+      {detailTrack && (
+        <TrackDetailModal
+          track={detailTrack}
+          modalRef={modalRef}
+          onKeyDown={handleModalKeyDown}
+          onClose={() => setDetailTrack(null)}
+          completedMilestones={completedMilestones}
+          onToggleMilestone={handleToggleMilestone}
+          onSetTrackMilestones={handleSetTrackMilestones}
+          onCopySpec={handleCopyTrackSpec}
+          onDownloadSpec={handleDownloadTrackSpec}
+          startupsById={startupsById}
+          onOpenStartup={openStartupCrossWing}
+          entityByHandle={entityByHandle}
+          onOpenPerson={openPersonCrossWing}
+          onAddHandlesToTray={handleAddHandlesToTray}
+          tray={tray}
+        />
+      )}
+
+      {/* Custom X List Tray (Extracted component with SVG icons, disabled empty buttons & clear copy) */}
+      <CustomTray
+        tray={tray}
+        isTrayOpen={isTrayOpen}
+        setIsTrayOpen={setIsTrayOpen}
+        savedLists={savedLists}
+        listNameInput={listNameInput}
+        setListNameInput={setListNameInput}
+        entityByHandle={entityByHandle}
+        onOpenDetail={setDetailItem}
+        onToggleTray={handleToggleTray}
+        onSaveNamedList={handleSaveNamedList}
+        onLoadNamedList={handleLoadNamedList}
+        onDeleteNamedList={handleDeleteNamedList}
+        onOpenFollowIntents={openFollowIntents}
+        onMarkTrayFollowed={markTrayFollowed}
+        onDownloadCSV={downloadCSV}
+        onClearTray={() => { setTray(new Set()); setIsTrayOpen(false); }}
+        onShowToast={showToast}
+      />
     </>
   );
 }
