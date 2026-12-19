@@ -225,13 +225,57 @@ export const CustomTray: React.FC<CustomTrayProps> = ({
                   type="button"
                   disabled={isEmpty}
                   onClick={() => {
+                    const query = `(${[...tray].map(h => `from:${h.replace(/^@/, '')}`).join(' OR ')})`;
+                    navigator.clipboard.writeText(query);
+                    onShowToast('Copied X search query');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-950/60 hover:bg-indigo-900/70 text-indigo-200 text-xs border border-indigo-600/50 font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed"
+                  title="Copy (from:handle1 OR from:handle2) query for X search"
+                >
+                  <CopyIcon className="w-3.5 h-3.5" />
+                  Copy X Query
+                </button>
+                <a
+                  href={
+                    isEmpty
+                      ? undefined
+                      : `https://x.com/search?q=${encodeURIComponent(`(${[...tray].map(h => `from:${h.replace(/^@/, '')}`).join(' OR ')})`)}&f=live`
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-disabled={isEmpty}
+                  onClick={e => { if (isEmpty) e.preventDefault(); }}
+                  className={`px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs border border-slate-700 inline-flex items-center gap-1.5 ${isEmpty ? 'opacity-40 pointer-events-none cursor-not-allowed' : ''}`}
+                  title="Open live X search for all handles in tray"
+                >
+                  Search X ↗
+                </a>
+                <button
+                  type="button"
+                  disabled={isEmpty}
+                  onClick={() => {
+                    const handlesParam = [...tray].map(h => h.replace(/^@/, '')).join(',');
+                    const shareUrl = `${window.location.origin}${window.location.pathname}?handles=${encodeURIComponent(handlesParam)}`;
+                    navigator.clipboard.writeText(shareUrl);
+                    onShowToast(`Copied share URL (${tray.size} handles)`);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-violet-950/60 hover:bg-violet-900/70 text-violet-200 text-xs border border-violet-600/50 font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed"
+                  title="Copy shareable link with ?handles= URL parameter"
+                >
+                  <CopyIcon className="w-3.5 h-3.5" />
+                  Share URL
+                </button>
+                <button
+                  type="button"
+                  disabled={isEmpty}
+                  onClick={() => {
                     navigator.clipboard.writeText([...tray].map(h => h.replace('@', '')).join(', '));
                     onShowToast('Copied CSV handles');
                   }}
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700 inline-flex items-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed"
                 >
                   <CopyIcon className="w-3.5 h-3.5" />
-                  Copy CSV Handles
+                  Copy CSV
                 </button>
                 <button
                   type="button"

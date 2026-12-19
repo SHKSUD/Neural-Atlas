@@ -322,6 +322,24 @@ export default function App() {
   useEffect(() => { saveStored('ai_universe_studied_startups', [...studiedStartups]); }, [studiedStartups]);
   useEffect(() => { saveStored('ai_universe_milestones', completedMilestones); }, [completedMilestones]);
 
+  // Hydrate tray from shareable ?handles=a,b URL parameter on mount
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('handles');
+    if (!raw) return;
+    const handles = raw
+      .split(',')
+      .map(h => h.trim())
+      .filter(Boolean)
+      .map(h => (h.startsWith('@') ? h : `@${h}`));
+    if (handles.length === 0) return;
+    setTray(new Set(handles));
+    setIsTrayOpen(true);
+    setToast(`Loaded ${handles.length} shared handle${handles.length === 1 ? '' : 's'} from URL`);
+    const timer = setTimeout(() => setToast(null), 2800);
+    return () => clearTimeout(timer);
+  }, []);
+
   // Hydrate workspace state from local disk (/api/state) on mount
   useEffect(() => {
     let active = true;
@@ -333,7 +351,8 @@ export default function App() {
           const s = data.state;
           skipNextDiskSaveRef.current = true;
           if (s.viewMode === 'grid' || s.viewMode === 'compact') setViewMode(s.viewMode);
-          if (Array.isArray(s.tray)) setTray(new Set(s.tray));
+          const hasSharedHandles = Boolean(new URLSearchParams(window.location.search).get('handles'));
+          if (Array.isArray(s.tray) && !hasSharedHandles) setTray(new Set(s.tray));
           if (Array.isArray(s.followed)) setFollowed(new Set(s.followed));
           if (s.notes && typeof s.notes === 'object') setNotes(s.notes);
           if (s.customItems && typeof s.customItems === 'object') setCustomItems(s.customItems);
@@ -568,7 +587,11 @@ export default function App() {
       }
       const lowerText = text.toLowerCase();
       const matchedKeywords = watchlist.filter(kw => lowerText.includes(kw.toLowerCase()));
-      return { ...item, matchedEntities: matched, matchedKeywords };
+      const matchedStartups = baseStartups.filter(st => {
+        const tokens = [st.name, ...(st.matchTokens || [])];
+        return tokens.some(tok => tok && lowerText.includes(tok.toLowerCase()));
+      });
+      return { ...item, matchedEntities: matched, matchedKeywords, matchedStartups };
     });
 
     return { enrichedFeeds: enriched, mentionsByHandle: byHandle };
@@ -1496,6 +1519,17 @@ export default function App() {
                             🎯 {kw}
                           </span>
                         ))}
+                        {article.matchedStartups?.slice(0, 1).map((st: StartupTeardown) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => openStartupCrossWing(st)}
+                            className="px-2 py-0.5 rounded bg-violet-950/70 hover:bg-violet-900/80 text-violet-200 border border-violet-600/50 text-[10px] font-semibold transition-colors"
+                            title={`Study ${st.name} stack teardown (${st.cohort})`}
+                          >
+                            ⚡ Study {st.name}
+                          </button>
+                        ))}
                         {article.matchedEntities?.slice(0, 2).map((ent: any) => (
                           <button
                             key={ent.xHandle}
@@ -1546,6 +1580,17 @@ export default function App() {
                             <span key={kw} className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-fuchsia-950/60 text-fuchsia-300 border border-fuchsia-600/50">
                               🎯 {kw}
                             </span>
+                          ))}
+                          {article.matchedStartups?.slice(0, 1).map((st: StartupTeardown) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => openStartupCrossWing(st)}
+                              className="px-2 py-0.5 rounded-md bg-violet-950/70 hover:bg-violet-900/80 text-violet-200 border border-violet-600/50 text-[10px] font-semibold transition-colors"
+                              title={`Study ${st.name} stack teardown (${st.cohort})`}
+                            >
+                              ⚡ Study {st.name}
+                            </button>
                           ))}
                         </div>
                         <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
