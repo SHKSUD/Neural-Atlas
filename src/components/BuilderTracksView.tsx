@@ -11,6 +11,7 @@ interface BuilderTracksViewProps {
   onOpenTrack: (track: BuilderTrack) => void;
   onCopySpec: (track: BuilderTrack) => void;
   onDownloadSpec: (track: BuilderTrack, filename: 'GEMINI.md' | 'CLAUDE.md') => void;
+  onFilterByTag?: (tag: string) => void;
 }
 
 const DIFFICULTIES: Array<'All' | TrackDifficulty> = ['All', 'Starter', 'Intermediate', 'Frontier'];
@@ -30,6 +31,7 @@ export const BuilderTracksView: React.FC<BuilderTracksViewProps> = ({
   onOpenTrack,
   onCopySpec,
   onDownloadSpec,
+  onFilterByTag,
 }) => {
   const [difficulty, setDifficulty] = useState<'All' | TrackDifficulty>('All');
   const [hideCompleted, setHideCompleted] = useState(false);
@@ -235,15 +237,21 @@ export const BuilderTracksView: React.FC<BuilderTracksViewProps> = ({
                   </h3>
                   <p className="text-xs text-slate-300/90 leading-relaxed mb-3">{track.subtitle}</p>
 
-                  {/* Stack Tags */}
+                  {/* Stack Tags (clickable cross-filter) */}
                   <div className="flex flex-wrap gap-1.5 mb-3">
                     {track.stackTags.map(tag => (
-                      <span
+                      <button
                         key={tag}
-                        className="px-2 py-0.5 rounded bg-slate-950/80 border border-slate-800 text-[11px] font-mono text-slate-300"
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          onFilterByTag?.(tag);
+                        }}
+                        className="px-2 py-0.5 rounded bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/50 text-[11px] font-mono text-slate-300 hover:text-sky-200 transition-colors"
+                        title={`Filter tracks by ${tag}`}
                       >
                         {tag}
-                      </span>
+                      </button>
                     ))}
                   </div>
 

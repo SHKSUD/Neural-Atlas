@@ -1,15 +1,17 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { engineers as baseEngineers, companies as baseCompanies, creators as baseCreators } from './data';
 import { CANON_BY_HANDLE } from './data/canon';
 import { startups as baseStartups } from './data/startups';
 import { builderTracks as baseTracks } from './data/tracks';
 import { StartupsView } from './components/StartupsView';
-import { StartupModal } from './components/StartupModal';
 import { BuilderTracksView } from './components/BuilderTracksView';
-import { TrackDetailModal } from './components/TrackDetailModal';
+import { CommandPalette } from './components/CommandPalette';
 import { CustomTray } from './components/CustomTray';
 import { CodeRepoIcon, DownloadIcon, PaperIcon, TalkIcon, UploadIcon } from './components/Icons';
 import type { BuilderTrack, FeedItem, PeopleKind, PortalSource, StartupTeardown, TabType, ViewMode } from './types';
+
+const StartupModal = lazy(() => import('./components/StartupModal').then(m => ({ default: m.StartupModal })));
+const TrackDetailModal = lazy(() => import('./components/TrackDetailModal').then(m => ({ default: m.TrackDetailModal })));
 
 const engineerFilters = ['All', 'Architecture', 'Scaling', 'Infrastructure', 'Reasoning', 'Safety', 'Open Source', 'Robotics', 'Education', 'Foundations', 'Leadership', 'Vision', 'Embodied AI', 'Evaluation', 'Policy', 'Mechanistic Interpretability'];
 const companyFilters = ['All', 'Frontier', 'Open Source', 'Infrastructure', 'Edge'];
@@ -260,6 +262,7 @@ export default function App() {
   const [onlyMyEcosystem, setOnlyMyEcosystem] = useState(false);
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [onlyWatchlist, setOnlyWatchlist] = useState(false);
+  const [onlyStackMatches, setOnlyStackMatches] = useState(false);
   const [bookmarks, setBookmarks] = useState<Set<string>>(() => new Set(loadStored<string[]>('ai_universe_bookmarks', [])));
   const [watchlist, setWatchlist] = useState<string[]>(() =>
     loadStored<string[]>('ai_universe_watchlist', ['agents', 'mcp', 'rlhf', 'robotics', 'reasoning', 'open-weight'])
@@ -291,7 +294,10 @@ export default function App() {
   const [detailStartup, setDetailStartup] = useState<StartupTeardown | null>(null);
   const [detailTrack, setDetailTrack] = useState<BuilderTrack | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [toastUndo, setToastUndo] = useState<{ label: string; run: () => void } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [diskSyncStatus, setDiskSyncStatus] = useState<'loading' | 'saved' | 'saving' | 'offline'>('loading');
   const diskHydratedRef = useRef(false);
   const skipNextDiskSaveRef = useRef(false);
@@ -322,9 +328,40 @@ export default function App() {
   useEffect(() => { saveStored('ai_universe_studied_startups', [...studiedStartups]); }, [studiedStartups]);
   useEffect(() => { saveStored('ai_universe_milestones', completedMilestones); }, [completedMilestones]);
 
-  // Hydrate tray from shareable ?handles=a,b URL parameter on mount
+  // Hydrate tray & deep links (?handles=, ?tab=, ?startup=, ?track=, ?person=) on mount
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const rawTab = params.get('tab');
+    if (rawTab === 'people' || rawTab === 'feed' || rawTab === 'startups' || rawTab === 'tracks') {
+      setTab(rawTab);
+    }
+    const startupId = params.get('startup');
+    if (startupId) {
+      const found = baseStartups.find(s => s.id === startupId);
+      if (found) {
+        setTab('startups');
+        setDetailStartup(found);
+      }
+    }
+    const trackId = params.get('track');
+    if (trackId) {
+      const found = baseTracks.find(t => t.id === trackId);
+      if (found) {
+        setTab('tracks');
+        setDetailTrack(found);
+      }
+    }
+    const personParam = params.get('person');
+    if (personParam) {
+      const normalized = personParam.startsWith('@') ? personParam.toLowerCase() : `@${personParam.toLowerCase()}`;
+      const found = [...baseEngineers, ...baseCompanies, ...baseCreators].find(
+        p => p.xHandle.toLowerCase() === normalized
+      );
+      if (found) {
+        setTab('people');
+        setDetailItem(found);
+      }
+    }
     const raw = params.get('handles');
     if (!raw) return;
     const handles = raw
@@ -490,13 +527,18 @@ export default function App() {
             target.tagName === 'SELECT' ||
             target.isContentEditable)
       );
-      if ((e.key === '/' && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         e.stopPropagation();
-        if (e.key === '/') slashFocusAtRef.current = Date.now();
+        setIsPaletteOpen(v => !v);
+      } else if (e.key === '/' && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        slashFocusAtRef.current = Date.now();
         searchInputRef.current?.focus();
       } else if (e.key === 'Escape') {
-        if (detailItem) setDetailItem(null);
+        if (isPaletteOpen) setIsPaletteOpen(false);
+        else if (detailItem) setDetailItem(null);
         else if (detailStartup) setDetailStartup(null);
         else if (detailTrack) setDetailTrack(null);
         else if (isAddOpen) setIsAddOpen(false);
@@ -511,11 +553,16 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [detailItem, detailStartup, detailTrack, isAddOpen, isTrayOpen]);
+  }, [isPaletteOpen, detailItem, detailStartup, detailTrack, isAddOpen, isTrayOpen]);
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, undoAction?: { label: string; run: () => void }) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToast(msg);
-    setTimeout(() => setToast(prev => (prev === msg ? null : prev)), 2400);
+    setToastUndo(undoAction || null);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      setToastUndo(null);
+    }, undoAction ? 5000 : 2600);
   };
 
   const engineers = useMemo(() => [...customItems.engineers, ...baseEngineers].map(e => ({ ...e, _kind: 'engineers' as const })), [customItems.engineers]);
@@ -588,8 +635,13 @@ export default function App() {
       const lowerText = text.toLowerCase();
       const matchedKeywords = watchlist.filter(kw => lowerText.includes(kw.toLowerCase()));
       const matchedStartups = baseStartups.filter(st => {
-        const tokens = [st.name, ...(st.matchTokens || [])];
-        return tokens.some(tok => tok && lowerText.includes(tok.toLowerCase()));
+        const tokens = st.matchTokens?.length ? st.matchTokens : [st.name];
+        return tokens.some(tok => {
+          const clean = tok?.trim();
+          if (!clean) return false;
+          const rx = new RegExp(`(?<![a-z0-9])${escapeRegExp(clean)}(?![a-z0-9])`, 'i');
+          return rx.test(text);
+        });
       });
       return { ...item, matchedEntities: matched, matchedKeywords, matchedStartups };
     });
@@ -671,6 +723,7 @@ export default function App() {
   };
 
   const handleSetTrackMilestones = (track: BuilderTrack, complete: boolean) => {
+    const prevSnapshot = { ...completedMilestones };
     setCompletedMilestones(prev => {
       const next = { ...prev };
       track.milestones.forEach(m => {
@@ -678,7 +731,10 @@ export default function App() {
       });
       return next;
     });
-    showToast(complete ? `Marked "${track.title}" built` : `Reset milestones for "${track.title}"`);
+    showToast(
+      complete ? `Marked "${track.title}" built` : `Reset milestones for "${track.title}"`,
+      !complete ? { label: 'Undo', run: () => setCompletedMilestones(prevSnapshot) } : undefined
+    );
   };
 
   const handleCopyTrackSpec = async (track: BuilderTrack) => {
@@ -824,11 +880,14 @@ export default function App() {
     if (onlyWatchlist) {
       list = list.filter((f: any) => f.matchedKeywords && f.matchedKeywords.length > 0);
     }
+    if (onlyStackMatches) {
+      list = list.filter((f: any) => f.matchedStartups && f.matchedStartups.length > 0);
+    }
     if (onlyBookmarked) {
       list = list.filter(f => bookmarks.has(f.id));
     }
     return list;
-  }, [enrichedFeeds, portalFilter, search, onlyMyEcosystem, onlyWatchlist, onlyBookmarked, followed, tray, bookmarks]);
+  }, [enrichedFeeds, portalFilter, search, onlyMyEcosystem, onlyWatchlist, onlyStackMatches, onlyBookmarked, followed, tray, bookmarks]);
 
   const handleSelectAllVisible = () => {
     setTray(prev => {
@@ -938,12 +997,16 @@ export default function App() {
   };
 
   const handleDeleteNamedList = (name: string) => {
+    const previousList = savedLists[name];
     setSavedLists(prev => {
       const next = { ...prev };
       delete next[name];
       return next;
     });
-    showToast(`Deleted list "${name}"`);
+    showToast(
+      `Deleted list "${name}"`,
+      previousList ? { label: 'Undo', run: () => setSavedLists(prev => ({ ...prev, [name]: previousList })) } : undefined
+    );
   };
 
   const handleExportBackup = () => {
@@ -999,6 +1062,10 @@ export default function App() {
     () => enrichedFeeds.filter((f: any) => f.matchedKeywords?.length > 0).length,
     [enrichedFeeds]
   );
+  const stackMatchCount = useMemo(
+    () => enrichedFeeds.filter((f: any) => f.matchedStartups?.length > 0).length,
+    [enrichedFeeds]
+  );
 
   const totalUnique = new Set(allEntities.map(x => x.xHandle)).size;
   const currentFilters =
@@ -1023,9 +1090,22 @@ export default function App() {
   return (
     <>
       {toast && (
-        <div role="status" aria-live="polite" className="fixed bottom-20 right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900/95 border border-neon-blue/60 text-white text-xs font-medium shadow-2xl flex items-center gap-2 whitespace-nowrap max-w-[90vw]">
+        <div role="status" aria-live="polite" className="fixed bottom-20 right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900/95 border border-neon-blue/60 text-white text-xs font-medium shadow-2xl flex items-center gap-2.5 whitespace-nowrap max-w-[90vw]">
           <span className="w-2 h-2 rounded-full bg-neon-blue animate-ping shrink-0"></span>
           <span className="truncate">{toast}</span>
+          {toastUndo && (
+            <button
+              type="button"
+              onClick={() => {
+                toastUndo.run();
+                setToast(null);
+                setToastUndo(null);
+              }}
+              className="px-2 py-0.5 rounded bg-neon-blue/25 hover:bg-neon-blue/40 text-neon-blue border border-neon-blue/50 font-semibold transition-colors shrink-0"
+            >
+              {toastUndo.label}
+            </button>
+          )}
         </div>
       )}
 
@@ -1041,7 +1121,7 @@ export default function App() {
                 Neural Atlas
               </h1>
               <p className="text-[11px] font-mono text-slate-400 hidden md:block truncate">
-                {allEntities.length} Tracked · 7 Live Feeds · <kbd className="px-1 py-0.5 bg-slate-800 text-slate-300 rounded border border-slate-700">/</kbd> search
+                {allEntities.length} Tracked · 7 Live Feeds · <button type="button" onClick={() => setIsPaletteOpen(true)} className="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 transition-colors">⌘K Jump</button>
               </p>
             </div>
           </div>
@@ -1331,6 +1411,12 @@ export default function App() {
                   🎯 Watchlist ({watchlistHitCount})
                 </button>
                 <button
+                  onClick={() => setOnlyStackMatches(!onlyStackMatches)}
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${onlyStackMatches ? 'bg-violet-900/50 text-violet-200 border-violet-500' : 'bg-slate-900 text-slate-400 border-slate-700/80 hover:text-white'}`}
+                >
+                  ⚡ Stacks ({stackMatchCount})
+                </button>
+                <button
                   onClick={() => setOnlyBookmarked(!onlyBookmarked)}
                   className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${onlyBookmarked ? 'bg-amber-900/40 text-amber-300 border-amber-700' : 'bg-slate-900 text-slate-400 border-slate-700/80 hover:text-white'}`}
                 >
@@ -1418,6 +1504,7 @@ export default function App() {
             onOpenTrack={setDetailTrack}
             onCopySpec={handleCopyTrackSpec}
             onDownloadSpec={handleDownloadTrackSpec}
+            onFilterByTag={tag => setSearch(tag)}
           />
         ) : tab === 'feed' ? (
           <div>
@@ -1494,7 +1581,7 @@ export default function App() {
             ) : filteredFeeds.length === 0 ? (
               <div className="text-center py-20 glass-panel rounded-2xl border border-slate-800">
                 <p className="text-slate-400 text-sm mb-3">No live portal stories match your current filters.</p>
-                <button onClick={() => { setPortalFilter('All'); setSearch(''); setOnlyMyEcosystem(false); setOnlyWatchlist(false); setOnlyBookmarked(false); }} className="px-4 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-white border border-slate-700">
+                <button onClick={() => { setPortalFilter('All'); setSearch(''); setOnlyMyEcosystem(false); setOnlyWatchlist(false); setOnlyStackMatches(false); setOnlyBookmarked(false); }} className="px-4 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-white border border-slate-700">
                   Reset Feed Filters
                 </button>
               </div>
@@ -2052,43 +2139,64 @@ export default function App() {
         </div>
       )}
 
-      {/* Startup Stack Teardown Detail Modal */}
+      {/* Cross-Wing Command Palette (Cmd/Ctrl + K) */}
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onClose={() => setIsPaletteOpen(false)}
+        people={allEntities}
+        startups={baseStartups}
+        tracks={baseTracks}
+        onSwitchTab={t => { setSearch(''); setTab(t); }}
+        onOpenPerson={openPersonCrossWing}
+        onOpenStartup={openStartupCrossWing}
+        onOpenTrack={openTrackCrossWing}
+        onToggleViewMode={() => setViewMode(v => (v === 'grid' ? 'compact' : 'grid'))}
+        onOpenTray={() => setIsTrayOpen(true)}
+        onExportBackup={handleExportBackup}
+      />
+
+      {/* Startup Stack Teardown Detail Modal (Lazy Loaded) */}
       {detailStartup && (
-        <StartupModal
-          startup={detailStartup}
-          modalRef={modalRef}
-          onKeyDown={handleModalKeyDown}
-          onClose={() => setDetailStartup(null)}
-          isStudied={studiedStartups.has(detailStartup.id)}
-          onToggleStudied={handleToggleStudied}
-          entityByHandle={entityByHandle}
-          onOpenPerson={openPersonCrossWing}
-          onAddFoundersToTray={handleAddFoundersToTray}
-          tray={tray}
-          relatedTracks={detailStartup.relatedTrackIds.map(id => tracksById[id]).filter(Boolean)}
-          onOpenTrack={openTrackCrossWing}
-        />
+        <Suspense fallback={null}>
+          <StartupModal
+            startup={detailStartup}
+            modalRef={modalRef}
+            onKeyDown={handleModalKeyDown}
+            onClose={() => setDetailStartup(null)}
+            isStudied={studiedStartups.has(detailStartup.id)}
+            onToggleStudied={handleToggleStudied}
+            entityByHandle={entityByHandle}
+            onOpenPerson={openPersonCrossWing}
+            onAddFoundersToTray={handleAddFoundersToTray}
+            tray={tray}
+            relatedTracks={detailStartup.relatedTrackIds.map(id => tracksById[id]).filter(Boolean)}
+            onOpenTrack={openTrackCrossWing}
+          />
+        </Suspense>
       )}
 
-      {/* Builder Track Blueprint Detail Modal */}
+      {/* Builder Track Blueprint Detail Modal (Lazy Loaded) */}
       {detailTrack && (
-        <TrackDetailModal
-          track={detailTrack}
-          modalRef={modalRef}
-          onKeyDown={handleModalKeyDown}
-          onClose={() => setDetailTrack(null)}
-          completedMilestones={completedMilestones}
-          onToggleMilestone={handleToggleMilestone}
-          onSetTrackMilestones={handleSetTrackMilestones}
-          onCopySpec={handleCopyTrackSpec}
-          onDownloadSpec={handleDownloadTrackSpec}
-          startupsById={startupsById}
-          onOpenStartup={openStartupCrossWing}
-          entityByHandle={entityByHandle}
-          onOpenPerson={openPersonCrossWing}
-          onAddHandlesToTray={handleAddHandlesToTray}
-          tray={tray}
-        />
+        <Suspense fallback={null}>
+          <TrackDetailModal
+            track={detailTrack}
+            modalRef={modalRef}
+            onKeyDown={handleModalKeyDown}
+            onClose={() => setDetailTrack(null)}
+            completedMilestones={completedMilestones}
+            onToggleMilestone={handleToggleMilestone}
+            onSetTrackMilestones={handleSetTrackMilestones}
+            onCopySpec={handleCopyTrackSpec}
+            onDownloadSpec={handleDownloadTrackSpec}
+            startupsById={startupsById}
+            onOpenStartup={openStartupCrossWing}
+            entityByHandle={entityByHandle}
+            onOpenPerson={openPersonCrossWing}
+            onAddHandlesToTray={handleAddHandlesToTray}
+            tray={tray}
+            onFilterByTag={tag => { setTab('tracks'); setSearch(tag); }}
+          />
+        </Suspense>
       )}
 
       {/* Custom X List Tray (Extracted component with SVG icons, disabled empty buttons & clear copy) */}
@@ -2108,7 +2216,17 @@ export default function App() {
         onOpenFollowIntents={openFollowIntents}
         onMarkTrayFollowed={markTrayFollowed}
         onDownloadCSV={downloadCSV}
-        onClearTray={() => { setTray(new Set()); setIsTrayOpen(false); }}
+        onClearTray={() => {
+          const snapshot = new Set(tray);
+          setTray(new Set());
+          setIsTrayOpen(false);
+          if (snapshot.size > 0) {
+            showToast(`Cleared ${snapshot.size} handles from tray`, {
+              label: 'Undo',
+              run: () => { setTray(snapshot); setIsTrayOpen(true); },
+            });
+          }
+        }}
         onShowToast={showToast}
       />
     </>

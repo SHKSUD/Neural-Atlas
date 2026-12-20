@@ -18,6 +18,7 @@ interface TrackDetailModalProps {
   onOpenPerson: (person: any) => void;
   onAddHandlesToTray: (handles: string[], label: string) => void;
   tray: Set<string>;
+  onFilterByTag?: (tag: string) => void;
 }
 
 const DIFFICULTY_STYLE: Record<TrackDifficulty, string> = {
@@ -42,6 +43,7 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
   onOpenPerson,
   onAddHandlesToTray,
   tray,
+  onFilterByTag,
 }) => {
   const [showSpecPreview, setShowSpecPreview] = useState(true);
 
@@ -101,15 +103,21 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
           </button>
         </div>
 
-        {/* Stack Tags */}
+        {/* Stack Tags (clickable cross-filter) */}
         <div className="flex flex-wrap gap-1.5 mb-4">
           {track.stackTags.map(tag => (
-            <span
+            <button
               key={tag}
-              className="px-2.5 py-0.5 rounded-md bg-slate-950/80 border border-slate-800 text-[11px] font-mono text-sky-300"
+              type="button"
+              onClick={() => {
+                onClose();
+                onFilterByTag?.(tag);
+              }}
+              className="px-2.5 py-0.5 rounded-md bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/50 text-[11px] font-mono text-sky-300 transition-colors"
+              title={`Filter tracks by ${tag}`}
             >
               {tag}
-            </span>
+            </button>
           ))}
         </div>
 
