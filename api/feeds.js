@@ -148,15 +148,47 @@ const FALLBACK_ITEMS = [
   },
 ];
 
-let cache = null;
-let cacheTime = 0;
+const DEFAULT_WATCHED_REPOS = [
+  'vllm-project/vllm',
+  'ggml-org/llama.cpp',
+  'ollama/ollama',
+  'vercel/ai',
+  'modelcontextprotocol/servers',
+  'browser-use/browser-use',
+  'langfuse/langfuse',
+  'mastra-ai/mastra',
+  'cline/cline',
+];
+
+const parseReposParam = (req) => {
+  try {
+    const rawFromQuery = req.query?.repos;
+    const raw =
+      typeof rawFromQuery === 'string'
+        ? rawFromQuery
+        : new URL(req.url || '/', 'http://localhost').searchParams.get('repos') || '';
+    const cleaned = raw
+      .split(',')
+      .map((r) => r.trim())
+      .filter((r) => /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(r))
+      .slice(0, 12);
+    return cleaned.length > 0 ? cleaned : DEFAULT_WATCHED_REPOS;
+  } catch {
+    return DEFAULT_WATCHED_REPOS;
+  }
+};
+
+const cacheMap = new Map();
 const TTL = 15 * 60 * 1000;
 
 export default async function handler(req, res) {
   const forceRefresh = req.query?.refresh === '1' || req.url?.includes('refresh=1');
-  if (!forceRefresh && cache && Date.now() - cacheTime < TTL) {
+  const repos = parseReposParam(req);
+  const cacheKey = repos.slice().sort().join(',');
+  const existing = cacheMap.get(cacheKey);
+  if (!forceRefresh && existing && Date.now() - existing.time < TTL) {
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
-    return res.status(200).json(cache);
+    return res.status(200).json(existing.data);
   }
 
   const status = {};
@@ -231,6 +263,13 @@ export default async function handler(req, res) {
         .then((xml) => parseXmlFeed(xml, 'Pioneer Blogs', 4, 'OpenAI'))
         .catch(() => []),
     ]).then((groups) => groups.flat()),
+    Promise.all(
+      repos.map((repo) =>
+        fetchWithTimeout(`https://github.com/${repo}/releases.atom`, 5000)
+          .then((xml) => parseXmlFeed(xml, 'GitHub Releases', 2, repo))
+          .catch(() => [])
+      )
+    ).then((groups) => groups.flat()),
   ];
 
   const results = await Promise.all(tasks);
@@ -242,6 +281,7 @@ export default async function handler(req, res) {
     'Hugging Face',
     'arXiv',
     'Pioneer Blogs',
+    'GitHub Releases',
   ];
   let combined = [];
   results.forEach((list, idx) => {
@@ -262,9 +302,9 @@ export default async function handler(req, res) {
 
   combined.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
-  cache = { items: combined, fetchedAt: new Date().toISOString(), status };
-  cacheTime = Date.now();
+  const payload = { items: combined, fetchedAt: new Date().toISOString(), status };
+  cacheMap.set(cacheKey, { data: payload, time: Date.now() });
 
   res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
-  return res.status(200).json(cache);
+  return res.status(200).json(payload);
 }

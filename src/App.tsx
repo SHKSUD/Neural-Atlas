@@ -16,7 +16,36 @@ const TrackDetailModal = lazy(() => import('./components/TrackDetailModal').then
 const engineerFilters = ['All', 'Architecture', 'Scaling', 'Infrastructure', 'Reasoning', 'Safety', 'Open Source', 'Robotics', 'Education', 'Foundations', 'Leadership', 'Vision', 'Embodied AI', 'Evaluation', 'Policy', 'Mechanistic Interpretability'];
 const companyFilters = ['All', 'Frontier', 'Open Source', 'Infrastructure', 'Edge'];
 const creatorFilters = ['All', 'Hardware & HCI', 'Product UI/UX', 'Generative Art', 'Creative Tools'];
-const portalSources: PortalSource[] = ['All', 'Pioneer Blogs', 'TechCrunch', 'Hacker News', 'The Verge', 'MIT Tech Review', 'Hugging Face', 'arXiv'];
+const portalSources: PortalSource[] = ['All', 'GitHub Releases', 'Pioneer Blogs', 'TechCrunch', 'Hacker News', 'The Verge', 'MIT Tech Review', 'Hugging Face', 'arXiv'];
+
+const DEFAULT_WATCHED_REPOS = [
+  'vllm-project/vllm',
+  'ggml-org/llama.cpp',
+  'ollama/ollama',
+  'vercel/ai',
+  'modelcontextprotocol/servers',
+  'browser-use/browser-use',
+  'langfuse/langfuse',
+  'mastra-ai/mastra',
+  'cline/cline',
+];
+
+const build24hPulseUrl = (handles: string[]) => {
+  const since = new Date(Date.now() - 86400 * 1000).toISOString().slice(0, 10);
+  const query = `(${handles.map(h => `from:${h.replace(/^@/, '')}`).join(' OR ')}) since:${since} -filter:replies`;
+  return `https://x.com/search?q=${encodeURIComponent(query)}&f=live`;
+};
+
+const normalizeStoryKey = (item: FeedItem) => {
+  const arxivMatch = `${item.url} ${item.title}`.match(/(\d{4}\.\d{4,5})/);
+  if (arxivMatch) return `arxiv:${arxivMatch[1]}`;
+  return item.title
+    .toLowerCase()
+    .replace(/^(show hn|launch hn|ask hn|tell hn):\s*/i, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .slice(0, 68);
+};
 
 const STARTER_PACKS = [
   { name: 'Transformers Authors', handles: ['@AshishVaswani', '@nikiparmar09', '@uszkoreit', '@LlionJones', '@aidangomez', '@lukaszkaiser', '@ilblackdragon', '@NoamShazeer'] },
@@ -48,6 +77,7 @@ const getBadgeColor = (label: string) => {
     'Hugging Face': 'bg-yellow-900/40 text-yellow-300 border-yellow-700/50',
     'arXiv': 'bg-red-900/40 text-red-300 border-red-700/50',
     'Pioneer Blogs': 'bg-indigo-900/50 text-indigo-300 border-indigo-600/60',
+    'GitHub Releases': 'bg-teal-900/50 text-teal-200 border-teal-500/60',
   };
   return colors[label] || 'bg-slate-800 text-slate-300 border-slate-600';
 };
@@ -263,6 +293,18 @@ export default function App() {
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [onlyWatchlist, setOnlyWatchlist] = useState(false);
   const [onlyStackMatches, setOnlyStackMatches] = useState(false);
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [onlyInnerCircle, setOnlyInnerCircle] = useState(false);
+  const [lastCaughtUpAt, setLastCaughtUpAt] = useState<string | null>(() =>
+    loadStored<string | null>('ai_universe_last_caught_up', null)
+  );
+  const [watchedRepos, setWatchedRepos] = useState<string[]>(() =>
+    loadStored<string[]>('ai_universe_watched_repos', DEFAULT_WATCHED_REPOS)
+  );
+  const [newRepoInput, setNewRepoInput] = useState('');
+  const [innerCircle, setInnerCircle] = useState<Set<string>>(() =>
+    new Set(loadStored<string[]>('ai_universe_inner_circle', []))
+  );
   const [bookmarks, setBookmarks] = useState<Set<string>>(() => new Set(loadStored<string[]>('ai_universe_bookmarks', [])));
   const [watchlist, setWatchlist] = useState<string[]>(() =>
     loadStored<string[]>('ai_universe_watchlist', ['agents', 'mcp', 'rlhf', 'robotics', 'reasoning', 'open-weight'])
@@ -327,6 +369,9 @@ export default function App() {
   useEffect(() => { saveStored('ai_universe_saved_lists', savedLists); }, [savedLists]);
   useEffect(() => { saveStored('ai_universe_studied_startups', [...studiedStartups]); }, [studiedStartups]);
   useEffect(() => { saveStored('ai_universe_milestones', completedMilestones); }, [completedMilestones]);
+  useEffect(() => { saveStored('ai_universe_last_caught_up', lastCaughtUpAt); }, [lastCaughtUpAt]);
+  useEffect(() => { saveStored('ai_universe_watched_repos', watchedRepos); }, [watchedRepos]);
+  useEffect(() => { saveStored('ai_universe_inner_circle', [...innerCircle]); }, [innerCircle]);
 
   // Hydrate tray & deep links (?handles=, ?tab=, ?startup=, ?track=, ?person=) on mount
   useEffect(() => {
@@ -398,6 +443,9 @@ export default function App() {
           if (s.savedLists && typeof s.savedLists === 'object') setSavedLists(s.savedLists);
           if (Array.isArray(s.studiedStartups)) setStudiedStartups(new Set(s.studiedStartups));
           if (s.completedMilestones && typeof s.completedMilestones === 'object') setCompletedMilestones(s.completedMilestones);
+          if (typeof s.lastCaughtUpAt === 'string' || s.lastCaughtUpAt === null) setLastCaughtUpAt(s.lastCaughtUpAt);
+          if (Array.isArray(s.watchedRepos) && s.watchedRepos.length > 0) setWatchedRepos(s.watchedRepos);
+          if (Array.isArray(s.innerCircle)) setInnerCircle(new Set(s.innerCircle));
           diskHydratedRef.current = true;
           setDiskSyncStatus('saved');
         } else {
@@ -420,6 +468,9 @@ export default function App() {
               savedLists,
               studiedStartups: [...studiedStartups],
               completedMilestones,
+              lastCaughtUpAt,
+              watchedRepos,
+              innerCircle: [...innerCircle],
             }),
           })
             .then(r => { if (active) setDiskSyncStatus(r.ok ? 'saved' : 'offline'); })
@@ -461,6 +512,9 @@ export default function App() {
           savedLists,
           studiedStartups: [...studiedStartups],
           completedMilestones,
+          lastCaughtUpAt,
+          watchedRepos,
+          innerCircle: [...innerCircle],
         }),
       })
         .then(r => setDiskSyncStatus(r.ok ? 'saved' : 'offline'))
@@ -468,7 +522,7 @@ export default function App() {
     }, 400);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, tray, followed, notes, customItems, bookmarks, watchlist, savedLists, studiedStartups, completedMilestones]);
+  }, [viewMode, tray, followed, notes, customItems, bookmarks, watchlist, savedLists, studiedStartups, completedMilestones, lastCaughtUpAt, watchedRepos, innerCircle]);
 
   useEffect(() => {
     const isOpen = Boolean(detailItem || detailStartup || detailTrack || isAddOpen);
@@ -575,28 +629,33 @@ export default function App() {
     return map;
   }, [allEntities]);
 
-  const fetchFeeds = useCallback(async (force = false) => {
+  const fetchFeeds = useCallback(async (force = false, repoOverride?: string[]) => {
     setFeedLoading(true);
     try {
-      const res = await fetch(`/api/feeds${force ? '?refresh=1' : ''}`);
+      const reposToUse = repoOverride || watchedRepos;
+      const params = new URLSearchParams();
+      if (force) params.set('refresh', '1');
+      if (reposToUse.length > 0) params.set('repos', reposToUse.join(','));
+      const qs = params.toString();
+      const res = await fetch(`/api/feeds${qs ? `?${qs}` : ''}`);
       const data = await res.json();
       if (Array.isArray(data.items)) {
         setFeedItems(data.items);
         setFeedFetchedAt(data.fetchedAt || new Date().toISOString());
-        if (force) showToast(`Synced ${data.items.length} stories across 7 sources`);
+        if (force) showToast(`Synced ${data.items.length} stories across 8 sources`);
       }
     } catch {
       showToast('Could not reach live feed endpoint');
     } finally {
       setFeedLoading(false);
     }
-  }, []);
+  }, [watchedRepos]);
 
   useEffect(() => {
     fetchFeeds(false);
   }, [fetchFeeds]);
 
-  // Entity Linking Matcher (word-boundary regex to prevent substring false positives)
+  // Entity Linking Matcher + Cross-Source Convergence Deduplication
   const { enrichedFeeds, mentionsByHandle } = useMemo(() => {
     const byHandle: Record<string, FeedItem[]> = {};
     const commonLastNames = new Set(['smith', 'jones', 'brown', 'clark', 'silver', 'chase', 'singer', 'stein', 'dean', 'wei', 'fan', 'chen', 'gu', 'le', 'ng']);
@@ -619,7 +678,8 @@ export default function App() {
       return { ent, regexes };
     });
 
-    const enriched = feedItems.map(item => {
+    const dedupMap = new Map<string, any>();
+    for (const item of feedItems) {
       const text = `${item.title} ${item.summary} ${item.author || ''}`;
       const matched: any[] = [];
       const seenHandles = new Set<string>();
@@ -643,10 +703,28 @@ export default function App() {
           return rx.test(text);
         });
       });
-      return { ...item, matchedEntities: matched, matchedKeywords, matchedStartups };
-    });
 
-    return { enrichedFeeds: enriched, mentionsByHandle: byHandle };
+      const key = item.source === 'GitHub Releases' ? item.id : normalizeStoryKey(item);
+      const existing = dedupMap.get(key);
+      if (existing && key.length >= 16) {
+        if (!existing.convergedSources.includes(item.source)) {
+          existing.convergedSources.push(item.source);
+        }
+        const existingHandles = new Set(existing.matchedEntities.map((e: any) => e.xHandle));
+        matched.forEach(m => { if (!existingHandles.has(m.xHandle)) existing.matchedEntities.push(m); });
+        existing.matchedKeywords = Array.from(new Set([...existing.matchedKeywords, ...matchedKeywords]));
+      } else {
+        dedupMap.set(key, {
+          ...item,
+          matchedEntities: matched,
+          matchedKeywords,
+          matchedStartups,
+          convergedSources: [item.source],
+        });
+      }
+    }
+
+    return { enrichedFeeds: Array.from(dedupMap.values()), mentionsByHandle: byHandle };
   }, [feedItems, allEntities, watchlist]);
 
   const handleToggleTray = (handle: string) => {
@@ -665,6 +743,59 @@ export default function App() {
       else next.add(handle);
       return next;
     });
+  };
+
+  const handleToggleInnerCircle = (handle: string) => {
+    setInnerCircle(prev => {
+      const next = new Set(prev);
+      if (next.has(handle)) {
+        next.delete(handle);
+        showToast(`Removed ${handle} from Inner Circle`);
+      } else {
+        next.add(handle);
+        showToast(`Pinned ${handle} to Inner Circle`);
+      }
+      return next;
+    });
+  };
+
+  const handleMarkCaughtUp = () => {
+    const prev = lastCaughtUpAt;
+    const now = new Date().toISOString();
+    setLastCaughtUpAt(now);
+    setOnlyUnread(false);
+    showToast('All caught up! Tracking new items from now', {
+      label: 'Undo',
+      run: () => setLastCaughtUpAt(prev),
+    });
+  };
+
+  const handleAddWatchedRepo = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newRepoInput.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
+    if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(cleaned)) {
+      showToast('Use owner/repo format (e.g. anthropics/claude-code)');
+      return;
+    }
+    if (watchedRepos.includes(cleaned)) {
+      setNewRepoInput('');
+      return;
+    }
+    if (watchedRepos.length >= 12) {
+      showToast('Max 12 watched repos (remove one first)');
+      return;
+    }
+    const next = [...watchedRepos, cleaned];
+    setWatchedRepos(next);
+    setNewRepoInput('');
+    showToast(`Watching ${cleaned} releases`);
+    fetchFeeds(true, next);
+  };
+
+  const handleRemoveWatchedRepo = (repo: string) => {
+    const next = watchedRepos.filter(r => r !== repo);
+    setWatchedRepos(next);
+    showToast(`Stopped watching ${repo}`);
   };
 
   const handleToggleBookmark = (id: string) => {
@@ -853,6 +984,9 @@ export default function App() {
     if (hideFollowed) {
       data = data.filter(item => !followed.has(item.xHandle));
     }
+    if (onlyInnerCircle) {
+      data = data.filter(item => innerCircle.has(item.xHandle));
+    }
     if (sortBy === 'az') {
       data = [...data].sort((a, b) => a.name.localeCompare(b.name));
     } else if (sortBy === 'za') {
@@ -861,21 +995,25 @@ export default function App() {
       data = [...data].sort((a, b) => (mentionsByHandle[b.xHandle]?.length || 0) - (mentionsByHandle[a.xHandle]?.length || 0));
     }
     return data;
-  }, [activeCategoryList, search, filter, sortBy, hideFollowed, followed, mentionsByHandle]);
+  }, [activeCategoryList, search, filter, sortBy, hideFollowed, onlyInnerCircle, innerCircle, followed, mentionsByHandle]);
 
   const filteredFeeds = useMemo(() => {
     let list = enrichedFeeds;
     if (portalFilter !== 'All') {
-      list = list.filter(f => f.source === portalFilter);
+      list = list.filter(f => f.source === portalFilter || f.convergedSources?.includes(portalFilter));
     }
     if (search) {
       const s = search.toLowerCase();
       list = list.filter(f =>
-        (f.title + ' ' + f.summary + ' ' + f.source + ' ' + f.matchedEntities.map((e: any) => e.name).join(' ')).toLowerCase().includes(s)
+        (f.title + ' ' + f.summary + ' ' + f.source + ' ' + (f.author || '') + ' ' + f.matchedEntities.map((e: any) => e.name).join(' ')).toLowerCase().includes(s)
       );
     }
+    if (onlyUnread && lastCaughtUpAt) {
+      const cutoff = new Date(lastCaughtUpAt).getTime();
+      list = list.filter(f => new Date(f.publishedAt).getTime() > cutoff);
+    }
     if (onlyMyEcosystem) {
-      list = list.filter(f => f.matchedEntities.some((e: any) => followed.has(e.xHandle) || tray.has(e.xHandle)));
+      list = list.filter(f => f.matchedEntities.some((e: any) => followed.has(e.xHandle) || tray.has(e.xHandle) || innerCircle.has(e.xHandle)));
     }
     if (onlyWatchlist) {
       list = list.filter((f: any) => f.matchedKeywords && f.matchedKeywords.length > 0);
@@ -887,7 +1025,7 @@ export default function App() {
       list = list.filter(f => bookmarks.has(f.id));
     }
     return list;
-  }, [enrichedFeeds, portalFilter, search, onlyMyEcosystem, onlyWatchlist, onlyStackMatches, onlyBookmarked, followed, tray, bookmarks]);
+  }, [enrichedFeeds, portalFilter, search, onlyUnread, lastCaughtUpAt, onlyMyEcosystem, onlyWatchlist, onlyStackMatches, onlyBookmarked, followed, tray, innerCircle, bookmarks]);
 
   const handleSelectAllVisible = () => {
     setTray(prev => {
@@ -1022,6 +1160,9 @@ export default function App() {
       savedLists,
       studiedStartups: [...studiedStartups],
       completedMilestones,
+      lastCaughtUpAt,
+      watchedRepos,
+      innerCircle: [...innerCircle],
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1049,6 +1190,9 @@ export default function App() {
         if (data.savedLists && typeof data.savedLists === 'object') setSavedLists(data.savedLists);
         if (Array.isArray(data.studiedStartups)) setStudiedStartups(new Set(data.studiedStartups));
         if (data.completedMilestones && typeof data.completedMilestones === 'object') setCompletedMilestones(data.completedMilestones);
+        if (typeof data.lastCaughtUpAt === 'string' || data.lastCaughtUpAt === null) setLastCaughtUpAt(data.lastCaughtUpAt);
+        if (Array.isArray(data.watchedRepos) && data.watchedRepos.length > 0) setWatchedRepos(data.watchedRepos);
+        if (Array.isArray(data.innerCircle)) setInnerCircle(new Set(data.innerCircle));
         showToast('Restored workspace from JSON backup');
       } catch {
         showToast('Invalid backup JSON file');
@@ -1066,6 +1210,11 @@ export default function App() {
     () => enrichedFeeds.filter((f: any) => f.matchedStartups?.length > 0).length,
     [enrichedFeeds]
   );
+  const unreadCount = useMemo(() => {
+    if (!lastCaughtUpAt) return enrichedFeeds.length;
+    const cutoff = new Date(lastCaughtUpAt).getTime();
+    return enrichedFeeds.filter((f: any) => new Date(f.publishedAt).getTime() > cutoff).length;
+  }, [enrichedFeeds, lastCaughtUpAt]);
 
   const totalUnique = new Set(allEntities.map(x => x.xHandle)).size;
   const currentFilters =
@@ -1390,6 +1539,25 @@ export default function App() {
                 >
                   {hideFollowed ? '✓ Hiding Followed' : 'Hide Followed'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setOnlyInnerCircle(v => !v)}
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${onlyInnerCircle ? 'bg-amber-900/50 text-amber-200 border-amber-500/60' : 'bg-slate-900 text-slate-400 border-slate-700/80 hover:text-white'}`}
+                  title="Filter to your pinned Inner Circle builders"
+                >
+                  ★ Inner Circle ({innerCircle.size})
+                </button>
+                {innerCircle.size > 0 && (
+                  <a
+                    href={build24hPulseUrl([...innerCircle])}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/50 text-xs font-semibold whitespace-nowrap transition-colors"
+                    title="Open algorithm-free last-24h chronological X feed for your Inner Circle"
+                  >
+                    ⚡ 24h Pulse ↗
+                  </a>
+                )}
                 <button onClick={handleSelectAllVisible} className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors">
                   ⚡ Select All ({filteredData.length})
                 </button>
@@ -1508,43 +1676,109 @@ export default function App() {
           />
         ) : tab === 'feed' ? (
           <div>
-            {/* Keyword Watchlist Bar (Collapsible on Mobile) */}
+            {/* Daily Radar Strip (Unread Delta + Mark Caught Up) */}
+            <div className="mb-3 p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 font-mono text-[11px] font-bold">
+                  {unreadCount > 0 ? `${unreadCount} new` : 'All caught up ✓'}
+                </span>
+                <span className="text-slate-400">
+                  {lastCaughtUpAt ? `since ${formatRelativeTime(lastCaughtUpAt)}` : 'Showing all loaded signals'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOnlyUnread(v => !v)}
+                  disabled={!lastCaughtUpAt || unreadCount === 0}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    onlyUnread
+                      ? 'bg-emerald-950/70 text-emerald-200 border-emerald-500/60'
+                      : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
+                  }`}
+                >
+                  ✨ Unread ({unreadCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleMarkCaughtUp}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-900/60 text-slate-200 hover:text-emerald-200 border border-slate-700 text-xs font-semibold transition-colors"
+                >
+                  ✓ Mark Caught Up
+                </button>
+              </div>
+            </div>
+
+            {/* Keyword Watchlist & GitHub Releases Watcher Bar (Collapsible on Mobile) */}
             <div className="mb-3">
               <button
                 onClick={() => setShowWatchlist(!showWatchlist)}
                 className="md:hidden mb-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono text-fuchsia-300 flex items-center gap-2"
               >
-                🎯 Keyword Watchlist ({watchlist.length}) <span>{showWatchlist ? '▴' : '▾'}</span>
+                🎯 Watchlist &amp; Repos ({watchlist.length + watchedRepos.length}) <span>{showWatchlist ? '▴' : '▾'}</span>
               </button>
               {showWatchlist && (
-                <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-mono uppercase tracking-wider text-fuchsia-400 mr-1">🎯 Watchlist:</span>
-                    {watchlist.map(kw => (
-                      <span key={kw} className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-fuchsia-950/50 text-fuchsia-300 border border-fuchsia-700/50 text-xs">
-                        {kw}
-                        <button
-                          onClick={() => handleRemoveKeyword(kw)}
-                          aria-label={`Remove ${kw} keyword`}
-                          className="text-fuchsia-300 hover:text-white ml-0.5 px-1"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
+                <div className="space-y-2">
+                  <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-mono uppercase tracking-wider text-fuchsia-400 mr-1">🎯 Watchlist:</span>
+                      {watchlist.map(kw => (
+                        <span key={kw} className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-fuchsia-950/50 text-fuchsia-300 border border-fuchsia-700/50 text-xs">
+                          {kw}
+                          <button
+                            onClick={() => handleRemoveKeyword(kw)}
+                            aria-label={`Remove ${kw} keyword`}
+                            className="text-fuchsia-300 hover:text-white ml-0.5 px-1"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <form onSubmit={handleAddKeyword} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newKeyword}
+                        onChange={e => setNewKeyword(e.target.value)}
+                        placeholder="Add alert keyword..."
+                        className="px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-md text-xs text-white outline-none focus:border-fuchsia-500 w-36"
+                      />
+                      <button type="submit" className="px-2.5 py-1 rounded-md bg-fuchsia-900/40 hover:bg-fuchsia-900/60 text-fuchsia-300 border border-fuchsia-700/60 text-xs font-semibold">
+                        + Watch
+                      </button>
+                    </form>
                   </div>
-                  <form onSubmit={handleAddKeyword} className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={newKeyword}
-                      onChange={e => setNewKeyword(e.target.value)}
-                      placeholder="Add alert keyword..."
-                      className="px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-md text-xs text-white outline-none focus:border-fuchsia-500 w-36"
-                    />
-                    <button type="submit" className="px-2.5 py-1 rounded-md bg-fuchsia-900/40 hover:bg-fuchsia-900/60 text-fuchsia-300 border border-fuchsia-700/60 text-xs font-semibold">
-                      + Watch
-                    </button>
-                  </form>
+
+                  <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-mono uppercase tracking-wider text-teal-300 mr-1">📦 Releases:</span>
+                      {watchedRepos.map(repo => (
+                        <span key={repo} className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-950/50 text-teal-200 border border-teal-700/50 text-[11px] font-mono">
+                          {repo.split('/')[1] || repo}
+                          <button
+                            onClick={() => handleRemoveWatchedRepo(repo)}
+                            aria-label={`Remove ${repo} release feed`}
+                            title={`Stop watching ${repo}`}
+                            className="text-teal-300 hover:text-white ml-0.5 px-0.5"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <form onSubmit={handleAddWatchedRepo} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newRepoInput}
+                        onChange={e => setNewRepoInput(e.target.value)}
+                        placeholder="owner/repo..."
+                        className="px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-md text-xs font-mono text-white outline-none focus:border-teal-500 w-36"
+                      />
+                      <button type="submit" className="px-2.5 py-1 rounded-md bg-teal-900/40 hover:bg-teal-900/60 text-teal-200 border border-teal-700/60 text-xs font-semibold">
+                        + Track
+                      </button>
+                    </form>
+                  </div>
                 </div>
               )}
             </div>
@@ -1581,7 +1815,7 @@ export default function App() {
             ) : filteredFeeds.length === 0 ? (
               <div className="text-center py-20 glass-panel rounded-2xl border border-slate-800">
                 <p className="text-slate-400 text-sm mb-3">No live portal stories match your current filters.</p>
-                <button onClick={() => { setPortalFilter('All'); setSearch(''); setOnlyMyEcosystem(false); setOnlyWatchlist(false); setOnlyStackMatches(false); setOnlyBookmarked(false); }} className="px-4 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-white border border-slate-700">
+                <button onClick={() => { setPortalFilter('All'); setSearch(''); setOnlyUnread(false); setOnlyMyEcosystem(false); setOnlyWatchlist(false); setOnlyStackMatches(false); setOnlyBookmarked(false); }} className="px-4 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-white border border-slate-700">
                   Reset Feed Filters
                 </button>
               </div>
@@ -1658,9 +1892,17 @@ export default function App() {
                           <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${getBadgeColor(article.source)}`}>
                             {article.source}
                           </span>
-                          {article.author && article.source === 'Pioneer Blogs' && (
+                          {article.convergedSources?.length >= 2 && (
+                            <span
+                              className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-orange-950/70 text-orange-300 border border-orange-500/60"
+                              title={`Trending across: ${article.convergedSources.join(', ')}`}
+                            >
+                              🔥 {article.convergedSources.length} sources
+                            </span>
+                          )}
+                          {article.author && (article.source === 'Pioneer Blogs' || article.source === 'GitHub Releases') && (
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-slate-800 text-indigo-300 border border-slate-700">
-                              ✍️ {article.author}
+                              {article.source === 'GitHub Releases' ? `📦 ${article.author}` : `✍️ ${article.author}`}
                             </span>
                           )}
                           {article.matchedKeywords?.map((kw: string) => (
@@ -2051,6 +2293,17 @@ export default function App() {
                   className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs border border-slate-700"
                 >
                   {followed.has(detailItem.xHandle) ? '✓ Marked Followed' : 'Mark Followed'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleInnerCircle(detailItem.xHandle)}
+                  className={`px-3 py-2 rounded-lg text-xs border font-semibold transition-colors ${
+                    innerCircle.has(detailItem.xHandle)
+                      ? 'bg-amber-900/50 text-amber-200 border-amber-500/60'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+                  }`}
+                >
+                  {innerCircle.has(detailItem.xHandle) ? '★ Inner Circle' : '☆ Pin Inner Circle'}
                 </button>
               </div>
               <div className="flex gap-2">

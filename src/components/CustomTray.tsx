@@ -250,6 +250,21 @@ export const CustomTray: React.FC<CustomTrayProps> = ({
                 >
                   Search X ↗
                 </a>
+                <a
+                  href={
+                    isEmpty
+                      ? undefined
+                      : `https://x.com/search?q=${encodeURIComponent(`(${[...tray].map(h => `from:${h.replace(/^@/, '')}`).join(' OR ')}) since:${new Date(Date.now() - 86400 * 1000).toISOString().slice(0, 10)} -filter:replies`)}&f=live`
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-disabled={isEmpty}
+                  onClick={e => { if (isEmpty) e.preventDefault(); }}
+                  className={`px-3 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 text-xs border border-amber-600/50 font-semibold inline-flex items-center gap-1.5 ${isEmpty ? 'opacity-40 pointer-events-none cursor-not-allowed' : ''}`}
+                  title="Open algorithm-free last-24h chronological X feed (no replies) for tray handles"
+                >
+                  ⚡ 24h Pulse ↗
+                </a>
                 <button
                   type="button"
                   disabled={isEmpty}

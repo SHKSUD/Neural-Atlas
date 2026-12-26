@@ -5,7 +5,7 @@ import { defineConfig, type Plugin } from 'vite'
 
 interface FeedItem {
   id: string;
-  source: 'TechCrunch' | 'Hacker News' | 'The Verge' | 'MIT Tech Review' | 'Hugging Face' | 'arXiv' | 'Pioneer Blogs';
+  source: 'TechCrunch' | 'Hacker News' | 'The Verge' | 'MIT Tech Review' | 'Hugging Face' | 'arXiv' | 'Pioneer Blogs' | 'GitHub Releases';
   title: string;
   url: string;
   summary: string;
@@ -147,18 +147,38 @@ const FALLBACK_ITEMS: FeedItem[] = [
 ];
 
 function liveFeedsPlugin(): Plugin {
-  let cache: { items: FeedItem[]; fetchedAt: string; status: Record<string, number> } | null = null;
-  let cacheTime = 0;
+  const DEFAULT_WATCHED_REPOS = [
+    'vllm-project/vllm',
+    'ggml-org/llama.cpp',
+    'ollama/ollama',
+    'vercel/ai',
+    'modelcontextprotocol/servers',
+    'browser-use/browser-use',
+    'langfuse/langfuse',
+    'mastra-ai/mastra',
+    'cline/cline',
+  ];
+  const cacheMap = new Map<string, { data: { items: FeedItem[]; fetchedAt: string; status: Record<string, number> }; time: number }>();
   const TTL = 15 * 60 * 1000;
 
   return {
     name: 'live-feeds-api',
     configureServer(server) {
       server.middlewares.use('/api/feeds', async (req, res) => {
-        const forceRefresh = req.url?.includes('refresh=1');
-        if (!forceRefresh && cache && Date.now() - cacheTime < TTL) {
+        const parsedUrl = new URL(req.url || '/', 'http://localhost');
+        const forceRefresh = parsedUrl.searchParams.get('refresh') === '1';
+        const rawRepos = parsedUrl.searchParams.get('repos') || '';
+        const cleanedRepos = rawRepos
+          .split(',')
+          .map(r => r.trim())
+          .filter(r => /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(r))
+          .slice(0, 12);
+        const repos = cleanedRepos.length > 0 ? cleanedRepos : DEFAULT_WATCHED_REPOS;
+        const cacheKey = repos.slice().sort().join(',');
+        const existing = cacheMap.get(cacheKey);
+        if (!forceRefresh && existing && Date.now() - existing.time < TTL) {
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify(cache));
+          res.end(JSON.stringify(existing.data));
           return;
         }
 
@@ -224,11 +244,19 @@ function liveFeedsPlugin(): Plugin {
             fetchWithTimeout('https://magazine.sebastianraschka.com/feed').then(xml => parseXmlFeed(xml, 'Pioneer Blogs', 3, 'Sebastian Raschka')).catch(() => []),
             fetchWithTimeout('https://www.interconnects.ai/feed').then(xml => parseXmlFeed(xml, 'Pioneer Blogs', 3, 'Nathan Lambert')).catch(() => []),
             fetchWithTimeout('https://openai.com/news/rss.xml').then(xml => parseXmlFeed(xml, 'Pioneer Blogs', 4, 'OpenAI')).catch(() => [])
-          ]).then(groups => groups.flat())
+          ]).then(groups => groups.flat()),
+          // 8. GitHub Releases (Atom feeds, zero-key)
+          Promise.all(
+            repos.map(repo =>
+              fetchWithTimeout(`https://github.com/${repo}/releases.atom`, 5000)
+                .then(xml => parseXmlFeed(xml, 'GitHub Releases', 2, repo))
+                .catch(() => [])
+            )
+          ).then(groups => groups.flat())
         ];
 
         const results = await Promise.all(tasks);
-        const names: FeedItem['source'][] = ['TechCrunch', 'The Verge', 'MIT Tech Review', 'Hacker News', 'Hugging Face', 'arXiv', 'Pioneer Blogs'];
+        const names: FeedItem['source'][] = ['TechCrunch', 'The Verge', 'MIT Tech Review', 'Hacker News', 'Hugging Face', 'arXiv', 'Pioneer Blogs', 'GitHub Releases'];
         let combined: FeedItem[] = [];
         results.forEach((list, idx) => {
           status[names[idx]] = list.length;
@@ -249,11 +277,11 @@ function liveFeedsPlugin(): Plugin {
 
         combined.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
-        cache = { items: combined, fetchedAt: new Date().toISOString(), status };
-        cacheTime = Date.now();
+        const payload = { items: combined, fetchedAt: new Date().toISOString(), status };
+        cacheMap.set(cacheKey, { data: payload, time: Date.now() });
 
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify(cache));
+        res.end(JSON.stringify(payload));
       });
     }
   };

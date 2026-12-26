@@ -8,7 +8,8 @@ export type PortalSource =
   | 'The Verge'
   | 'MIT Tech Review'
   | 'Hugging Face'
-  | 'arXiv';
+  | 'arXiv'
+  | 'GitHub Releases';
 export type ViewMode = 'grid' | 'compact';
 
 export interface FeedItem {
