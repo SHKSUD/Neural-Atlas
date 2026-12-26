@@ -99,3 +99,10 @@ export interface BuilderTrack {
   relatedHandles: string[];
   starterSpecMarkdown: string;
 }
+
+export interface TrackBuildLog {
+  repoUrl?: string;
+  demoUrl?: string;
+  notes?: string;
+  updatedAt?: string;
+}

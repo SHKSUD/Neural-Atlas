@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { BuilderTrack, StartupTeardown, TrackDifficulty } from '../types';
+import type { BuilderTrack, StartupTeardown, TrackBuildLog, TrackDifficulty } from '../types';
 import { CheckIcon, CopyIcon, DownloadIcon, LayersTrayIcon } from './Icons';
 
 interface TrackDetailModalProps {
@@ -19,6 +19,10 @@ interface TrackDetailModalProps {
   onAddHandlesToTray: (handles: string[], label: string) => void;
   tray: Set<string>;
   onFilterByTag?: (tag: string) => void;
+  buildLog?: TrackBuildLog;
+  onUpdateBuildLog?: (trackId: string, patch: TrackBuildLog) => void;
+  onCopyLink?: (url: string, label: string) => void;
+  onExportBuildLogMarkdown?: () => void;
 }
 
 const DIFFICULTY_STYLE: Record<TrackDifficulty, string> = {
@@ -44,6 +48,10 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
   onAddHandlesToTray,
   tray,
   onFilterByTag,
+  buildLog,
+  onUpdateBuildLog,
+  onCopyLink,
+  onExportBuildLogMarkdown,
 }) => {
   const [showSpecPreview, setShowSpecPreview] = useState(true);
 
@@ -93,14 +101,32 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
             <h2 className="text-lg sm:text-xl font-bold text-white leading-snug">{track.title}</h2>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">{track.subtitle}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-base transition-colors shrink-0"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onCopyLink && (
+              <button
+                type="button"
+                onClick={() =>
+                  onCopyLink(
+                    `${window.location.origin}${window.location.pathname}?tab=tracks&track=${encodeURIComponent(track.id)}`,
+                    track.title
+                  )
+                }
+                aria-label="Copy deep link"
+                title="Copy shareable link to this builder track"
+                className="px-2.5 h-9 inline-flex items-center gap-1 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium transition-colors"
+              >
+                <CopyIcon className="w-3.5 h-3.5" /> Link
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-base transition-colors"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         {/* Stack Tags (clickable cross-filter) */}
@@ -247,6 +273,49 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
             </pre>
           )}
         </div>
+
+        {/* Personal Proof-of-Work Build Log */}
+        {onUpdateBuildLog && (
+          <div className="mb-5 p-3.5 rounded-xl bg-slate-950/80 border border-emerald-800/40 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300 font-semibold">
+                Proof-of-Work Build Log (Auto-Saved)
+              </span>
+              {onExportBuildLogMarkdown && (
+                <button
+                  type="button"
+                  onClick={onExportBuildLogMarkdown}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium inline-flex items-center gap-1"
+                >
+                  <CopyIcon className="w-3 h-3" /> Copy Portfolio MD
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="url"
+                value={buildLog?.repoUrl || ''}
+                onChange={e => onUpdateBuildLog(track.id, { ...buildLog, repoUrl: e.target.value, updatedAt: new Date().toISOString() })}
+                placeholder="GitHub Repo URL (https://github.com/...)"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-500"
+              />
+              <input
+                type="url"
+                value={buildLog?.demoUrl || ''}
+                onChange={e => onUpdateBuildLog(track.id, { ...buildLog, demoUrl: e.target.value, updatedAt: new Date().toISOString() })}
+                placeholder="Live Demo URL (optional)"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-500"
+              />
+            </div>
+            <textarea
+              rows={2}
+              value={buildLog?.notes || ''}
+              onChange={e => onUpdateBuildLog(track.id, { ...buildLog, notes: e.target.value, updatedAt: new Date().toISOString() })}
+              placeholder="Benchmarks, gotchas, or key learnings from building this..."
+              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-500 resize-y"
+            />
+          </div>
+        )}
 
         {/* Cross-Wing Bridges: Related Startups & Pioneers */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-800">

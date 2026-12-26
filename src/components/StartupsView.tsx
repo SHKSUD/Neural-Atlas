@@ -12,6 +12,10 @@ interface StartupsViewProps {
   onAddFoundersToTray: (startup: StartupTeardown) => void;
   onSelectStartup: (startup: StartupTeardown) => void;
   onClearSearch: () => void;
+  compareIds?: string[];
+  onToggleCompare?: (id: string) => void;
+  onOpenCompare?: () => void;
+  onClearCompare?: () => void;
 }
 
 const COHORT_FILTERS = ['All', 'YC', 'Peak XV', 'Frontier Seed'] as const;
@@ -40,6 +44,10 @@ export const StartupsView: React.FC<StartupsViewProps> = ({
   onAddFoundersToTray,
   onSelectStartup,
   onClearSearch,
+  compareIds = [],
+  onToggleCompare,
+  onOpenCompare,
+  onClearCompare,
 }) => {
   const [cohortFilter, setCohortFilter] = useState<(typeof COHORT_FILTERS)[number]>('All');
   const [categoryFilter, setCategoryFilter] = useState<'All' | StartupCategory>('All');
@@ -98,6 +106,49 @@ export const StartupsView: React.FC<StartupsViewProps> = ({
 
   return (
     <div>
+      {/* Compare Selection Bar */}
+      {compareIds.length > 0 && (
+        <div className="mb-3 p-3 rounded-xl bg-violet-950/35 border border-violet-600/50 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="font-mono uppercase text-[10px] text-violet-300 font-bold">Compare ({compareIds.length}/3):</span>
+            {compareIds.map(id => {
+              const st = startups.find(x => x.id === id);
+              if (!st) return null;
+              return (
+                <span key={id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 border border-violet-700/60 text-violet-200 text-xs">
+                  {st.name}
+                  <button
+                    type="button"
+                    onClick={() => onToggleCompare?.(id)}
+                    aria-label={`Remove ${st.name} from compare`}
+                    className="text-slate-400 hover:text-white ml-0.5"
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={compareIds.length < 2}
+              onClick={onOpenCompare}
+              className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Compare Stacks ({compareIds.length}) →
+            </button>
+            <button
+              type="button"
+              onClick={onClearCompare}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Cohort + Category Filter Strip */}
       <div className="flex flex-col gap-2 mb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -335,9 +386,21 @@ export const StartupsView: React.FC<StartupsViewProps> = ({
                     {isStudied && <CheckIcon className="w-3 h-3" />}
                     {isStudied ? 'Studied' : 'Mark Studied'}
                   </button>
-                  <span className="text-[11px] font-mono text-slate-400 group-hover:text-violet-300 transition-colors hidden sm:inline">
-                    Teardown →
-                  </span>
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      onToggleCompare?.(s.id);
+                    }}
+                    className={`px-2 py-1.5 min-h-[34px] rounded-lg text-[11px] font-semibold border transition-all ${
+                      compareIds.includes(s.id)
+                        ? 'bg-violet-600/30 text-violet-200 border-violet-500'
+                        : 'bg-slate-900/60 text-slate-400 border-slate-800 hover:text-violet-200 hover:border-violet-600/50'
+                    }`}
+                    title="Select 2–3 startups to compare side-by-side"
+                  >
+                    {compareIds.includes(s.id) ? '✓ Compare' : '⇄ Compare'}
+                  </button>
                   <button
                     type="button"
                     onClick={e => {

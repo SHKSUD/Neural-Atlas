@@ -1,6 +1,6 @@
 import React from 'react';
 import type { BuilderTrack, StartupTeardown } from '../types';
-import { CheckIcon, CodeRepoIcon } from './Icons';
+import { CheckIcon, CodeRepoIcon, CopyIcon } from './Icons';
 
 interface StartupModalProps {
   startup: StartupTeardown;
@@ -15,6 +15,7 @@ interface StartupModalProps {
   tray: Set<string>;
   relatedTracks?: BuilderTrack[];
   onOpenTrack?: (track: BuilderTrack) => void;
+  onCopyLink?: (url: string, label: string) => void;
 }
 
 export const StartupModal: React.FC<StartupModalProps> = ({
@@ -30,6 +31,7 @@ export const StartupModal: React.FC<StartupModalProps> = ({
   tray,
   relatedTracks = [],
   onOpenTrack,
+  onCopyLink,
 }) => {
   const allFoundersInTray =
     startup.founderHandles.length > 0 && startup.founderHandles.every(h => tray.has(h));
@@ -61,14 +63,32 @@ export const StartupModal: React.FC<StartupModalProps> = ({
             </div>
             <p className="text-sm text-slate-300 mt-1.5">{startup.oneLiner}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-base transition-colors shrink-0"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onCopyLink && (
+              <button
+                type="button"
+                onClick={() =>
+                  onCopyLink(
+                    `${window.location.origin}${window.location.pathname}?tab=startups&startup=${encodeURIComponent(startup.id)}`,
+                    startup.name
+                  )
+                }
+                aria-label="Copy deep link"
+                title="Copy shareable link to this teardown"
+                className="px-2.5 h-9 inline-flex items-center gap-1 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium transition-colors"
+              >
+                <CopyIcon className="w-3.5 h-3.5" /> Link
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-base transition-colors"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         {/* Bottleneck Problem */}

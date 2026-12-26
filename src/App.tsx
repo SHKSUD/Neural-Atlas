@@ -7,11 +7,12 @@ import { StartupsView } from './components/StartupsView';
 import { BuilderTracksView } from './components/BuilderTracksView';
 import { CommandPalette } from './components/CommandPalette';
 import { CustomTray } from './components/CustomTray';
-import { CodeRepoIcon, DownloadIcon, PaperIcon, TalkIcon, UploadIcon } from './components/Icons';
-import type { BuilderTrack, FeedItem, PeopleKind, PortalSource, StartupTeardown, TabType, ViewMode } from './types';
+import { CodeRepoIcon, CopyIcon, DownloadIcon, PaperIcon, TalkIcon, UploadIcon } from './components/Icons';
+import type { BuilderTrack, FeedItem, PeopleKind, PortalSource, StartupTeardown, TabType, TrackBuildLog, ViewMode } from './types';
 
 const StartupModal = lazy(() => import('./components/StartupModal').then(m => ({ default: m.StartupModal })));
 const TrackDetailModal = lazy(() => import('./components/TrackDetailModal').then(m => ({ default: m.TrackDetailModal })));
+const StartupCompareModal = lazy(() => import('./components/StartupCompareModal').then(m => ({ default: m.StartupCompareModal })));
 
 const engineerFilters = ['All', 'Architecture', 'Scaling', 'Infrastructure', 'Reasoning', 'Safety', 'Open Source', 'Robotics', 'Education', 'Foundations', 'Leadership', 'Vision', 'Embodied AI', 'Evaluation', 'Policy', 'Mechanistic Interpretability'];
 const companyFilters = ['All', 'Frontier', 'Open Source', 'Infrastructure', 'Edge'];
@@ -305,6 +306,11 @@ export default function App() {
   const [innerCircle, setInnerCircle] = useState<Set<string>>(() =>
     new Set(loadStored<string[]>('ai_universe_inner_circle', []))
   );
+  const [trackBuildLogs, setTrackBuildLogs] = useState<Record<string, TrackBuildLog>>(() =>
+    loadStored<Record<string, TrackBuildLog>>('ai_universe_track_logs', {})
+  );
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState<Set<string>>(() => new Set(loadStored<string[]>('ai_universe_bookmarks', [])));
   const [watchlist, setWatchlist] = useState<string[]>(() =>
     loadStored<string[]>('ai_universe_watchlist', ['agents', 'mcp', 'rlhf', 'robotics', 'reasoning', 'open-weight'])
@@ -372,6 +378,7 @@ export default function App() {
   useEffect(() => { saveStored('ai_universe_last_caught_up', lastCaughtUpAt); }, [lastCaughtUpAt]);
   useEffect(() => { saveStored('ai_universe_watched_repos', watchedRepos); }, [watchedRepos]);
   useEffect(() => { saveStored('ai_universe_inner_circle', [...innerCircle]); }, [innerCircle]);
+  useEffect(() => { saveStored('ai_universe_track_logs', trackBuildLogs); }, [trackBuildLogs]);
 
   // Hydrate tray & deep links (?handles=, ?tab=, ?startup=, ?track=, ?person=) on mount
   useEffect(() => {
@@ -446,6 +453,7 @@ export default function App() {
           if (typeof s.lastCaughtUpAt === 'string' || s.lastCaughtUpAt === null) setLastCaughtUpAt(s.lastCaughtUpAt);
           if (Array.isArray(s.watchedRepos) && s.watchedRepos.length > 0) setWatchedRepos(s.watchedRepos);
           if (Array.isArray(s.innerCircle)) setInnerCircle(new Set(s.innerCircle));
+          if (s.trackBuildLogs && typeof s.trackBuildLogs === 'object') setTrackBuildLogs(s.trackBuildLogs);
           diskHydratedRef.current = true;
           setDiskSyncStatus('saved');
         } else {
@@ -471,6 +479,7 @@ export default function App() {
               lastCaughtUpAt,
               watchedRepos,
               innerCircle: [...innerCircle],
+              trackBuildLogs,
             }),
           })
             .then(r => { if (active) setDiskSyncStatus(r.ok ? 'saved' : 'offline'); })
@@ -515,6 +524,7 @@ export default function App() {
           lastCaughtUpAt,
           watchedRepos,
           innerCircle: [...innerCircle],
+          trackBuildLogs,
         }),
       })
         .then(r => setDiskSyncStatus(r.ok ? 'saved' : 'offline'))
@@ -522,7 +532,7 @@ export default function App() {
     }, 400);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, tray, followed, notes, customItems, bookmarks, watchlist, savedLists, studiedStartups, completedMilestones, lastCaughtUpAt, watchedRepos, innerCircle]);
+  }, [viewMode, tray, followed, notes, customItems, bookmarks, watchlist, savedLists, studiedStartups, completedMilestones, lastCaughtUpAt, watchedRepos, innerCircle, trackBuildLogs]);
 
   useEffect(() => {
     const isOpen = Boolean(detailItem || detailStartup || detailTrack || isAddOpen);
@@ -592,6 +602,7 @@ export default function App() {
         searchInputRef.current?.focus();
       } else if (e.key === 'Escape') {
         if (isPaletteOpen) setIsPaletteOpen(false);
+        else if (isCompareOpen) setIsCompareOpen(false);
         else if (detailItem) setDetailItem(null);
         else if (detailStartup) setDetailStartup(null);
         else if (detailTrack) setDetailTrack(null);
@@ -796,6 +807,56 @@ export default function App() {
     const next = watchedRepos.filter(r => r !== repo);
     setWatchedRepos(next);
     showToast(`Stopped watching ${repo}`);
+  };
+
+  const handleToggleCompare = (id: string) => {
+    setCompareIds(prev => {
+      if (prev.includes(id)) return prev.filter(x => x !== id);
+      if (prev.length >= 3) {
+        showToast('Max 3 startups in comparator — remove one first');
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const handleUpdateBuildLog = (trackId: string, patch: TrackBuildLog) => {
+    setTrackBuildLogs(prev => ({ ...prev, [trackId]: patch }));
+  };
+
+  const handleCopyDeepLink = async (url: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(`Copied link to ${label}`);
+    } catch {
+      showToast('Clipboard copy failed');
+    }
+  };
+
+  const handleExportBuildLogMarkdown = async () => {
+    const lines: string[] = ['# My AI Engineering Builds & Stack (Neural Atlas)', ''];
+    baseTracks.forEach(t => {
+      const done = t.milestones.filter(m => Boolean(completedMilestones[m.id])).length;
+      const log = trackBuildLogs[t.id];
+      if (done === 0 && !log?.repoUrl && !log?.notes) return;
+      lines.push(`## ${t.title} (${done}/${t.milestones.length} milestones)`);
+      if (log?.repoUrl) lines.push(`- **Repo:** ${log.repoUrl}`);
+      if (log?.demoUrl) lines.push(`- **Demo:** ${log.demoUrl}`);
+      if (log?.notes) lines.push(`- **Notes:** ${log.notes}`);
+      lines.push('');
+    });
+    if (studiedStartups.size > 0) {
+      lines.push('## Studied Startup Stacks');
+      baseStartups.filter(s => studiedStartups.has(s.id)).forEach(s => {
+        lines.push(`- **${s.name}** (${s.cohort}): ${s.builderTakeaway}`);
+      });
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showToast('Copied Markdown build portfolio to clipboard');
+    } catch {
+      showToast('Clipboard copy failed');
+    }
   };
 
   const handleToggleBookmark = (id: string) => {
@@ -1163,6 +1224,7 @@ export default function App() {
       lastCaughtUpAt,
       watchedRepos,
       innerCircle: [...innerCircle],
+      trackBuildLogs,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1193,6 +1255,7 @@ export default function App() {
         if (typeof data.lastCaughtUpAt === 'string' || data.lastCaughtUpAt === null) setLastCaughtUpAt(data.lastCaughtUpAt);
         if (Array.isArray(data.watchedRepos) && data.watchedRepos.length > 0) setWatchedRepos(data.watchedRepos);
         if (Array.isArray(data.innerCircle)) setInnerCircle(new Set(data.innerCircle));
+        if (data.trackBuildLogs && typeof data.trackBuildLogs === 'object') setTrackBuildLogs(data.trackBuildLogs);
         showToast('Restored workspace from JSON backup');
       } catch {
         showToast('Invalid backup JSON file');
@@ -1661,6 +1724,10 @@ export default function App() {
             onAddFoundersToTray={handleAddFoundersToTray}
             onSelectStartup={setDetailStartup}
             onClearSearch={() => setSearch('')}
+            compareIds={compareIds}
+            onToggleCompare={handleToggleCompare}
+            onOpenCompare={() => setIsCompareOpen(true)}
+            onClearCompare={() => setCompareIds([])}
           />
         ) : tab === 'tracks' ? (
           <BuilderTracksView
@@ -2089,14 +2156,30 @@ export default function App() {
                   <p className="text-sm font-mono text-slate-400">{detailItem.affiliation || detailItem.focus} · {detailItem.xHandle}</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setDetailItem(null)}
-                aria-label="Close modal"
-                className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-base transition-colors shrink-0"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyDeepLink(
+                      `${window.location.origin}${window.location.pathname}?tab=people&person=${encodeURIComponent(detailItem.xHandle.replace(/^@/, ''))}`,
+                      detailItem.name
+                    )
+                  }
+                  aria-label="Copy profile link"
+                  title="Copy shareable link to this profile"
+                  className="px-2.5 h-9 inline-flex items-center gap-1 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium transition-colors"
+                >
+                  <CopyIcon className="w-3.5 h-3.5" /> Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailItem(null)}
+                  aria-label="Close modal"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-slate-800/70 hover:bg-slate-700 text-slate-300 hover:text-white text-base transition-colors"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
             <div className="mb-4">
               <span className={`inline-block px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border ${getBadgeColor(detailItem.impactArea || detailItem.tier)}`}>
@@ -2424,6 +2507,23 @@ export default function App() {
             tray={tray}
             relatedTracks={detailStartup.relatedTrackIds.map(id => tracksById[id]).filter(Boolean)}
             onOpenTrack={openTrackCrossWing}
+            onCopyLink={handleCopyDeepLink}
+          />
+        </Suspense>
+      )}
+
+      {/* Side-by-Side Startup Stack Comparator Modal (Lazy Loaded) */}
+      {isCompareOpen && compareIds.length >= 2 && (
+        <Suspense fallback={null}>
+          <StartupCompareModal
+            startups={compareIds.map(id => startupsById[id]).filter(Boolean)}
+            onClose={() => setIsCompareOpen(false)}
+            onRemove={id => {
+              const next = compareIds.filter(x => x !== id);
+              setCompareIds(next);
+              if (next.length < 2) setIsCompareOpen(false);
+            }}
+            onShowToast={showToast}
           />
         </Suspense>
       )}
@@ -2448,6 +2548,10 @@ export default function App() {
             onAddHandlesToTray={handleAddHandlesToTray}
             tray={tray}
             onFilterByTag={tag => { setTab('tracks'); setSearch(tag); }}
+            buildLog={trackBuildLogs[detailTrack.id]}
+            onUpdateBuildLog={handleUpdateBuildLog}
+            onCopyLink={handleCopyDeepLink}
+            onExportBuildLogMarkdown={handleExportBuildLogMarkdown}
           />
         </Suspense>
       )}
