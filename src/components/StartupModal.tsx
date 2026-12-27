@@ -16,6 +16,7 @@ interface StartupModalProps {
   relatedTracks?: BuilderTrack[];
   onOpenTrack?: (track: BuilderTrack) => void;
   onCopyLink?: (url: string, label: string) => void;
+  onDeleteCustom?: (id: string) => void;
 }
 
 export const StartupModal: React.FC<StartupModalProps> = ({
@@ -32,6 +33,7 @@ export const StartupModal: React.FC<StartupModalProps> = ({
   relatedTracks = [],
   onOpenTrack,
   onCopyLink,
+  onDeleteCustom,
 }) => {
   const allFoundersInTray =
     startup.founderHandles.length > 0 && startup.founderHandles.every(h => tray.has(h));
@@ -224,13 +226,27 @@ export const StartupModal: React.FC<StartupModalProps> = ({
               {isStudied ? 'Marked Studied' : 'Mark Studied'}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => onAddFoundersToTray(startup)}
-            className="px-3.5 py-2 rounded-lg bg-neon-blue hover:bg-blue-600 text-white text-xs font-semibold"
-          >
-            {allFoundersInTray ? '✓ Founders in Tray' : '+ Add Founders to Tray'}
-          </button>
+          <div className="flex items-center gap-2">
+            {(startup as any).isCustom && onDeleteCustom && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteCustom(startup.id);
+                  onClose();
+                }}
+                className="px-3 py-2 rounded-lg bg-red-900/40 hover:bg-red-900/60 text-red-300 border border-red-800 text-xs font-semibold"
+              >
+                Delete
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onAddFoundersToTray(startup)}
+              className="px-3.5 py-2 rounded-lg bg-neon-blue hover:bg-blue-600 text-white text-xs font-semibold"
+            >
+              {allFoundersInTray ? '✓ Founders in Tray' : '+ Add Founders to Tray'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

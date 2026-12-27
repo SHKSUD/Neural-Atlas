@@ -13,6 +13,8 @@ import type { BuilderTrack, FeedItem, PeopleKind, PortalSource, StartupTeardown,
 const StartupModal = lazy(() => import('./components/StartupModal').then(m => ({ default: m.StartupModal })));
 const TrackDetailModal = lazy(() => import('./components/TrackDetailModal').then(m => ({ default: m.TrackDetailModal })));
 const StartupCompareModal = lazy(() => import('./components/StartupCompareModal').then(m => ({ default: m.StartupCompareModal })));
+const AddStartupModal = lazy(() => import('./components/AddStartupModal').then(m => ({ default: m.AddStartupModal })));
+const GistSyncModal = lazy(() => import('./components/GistSyncModal').then(m => ({ default: m.GistSyncModal })));
 
 const engineerFilters = ['All', 'Architecture', 'Scaling', 'Infrastructure', 'Reasoning', 'Safety', 'Open Source', 'Robotics', 'Education', 'Foundations', 'Leadership', 'Vision', 'Embodied AI', 'Evaluation', 'Policy', 'Mechanistic Interpretability'];
 const companyFilters = ['All', 'Frontier', 'Open Source', 'Infrastructure', 'Edge'];
@@ -311,6 +313,11 @@ export default function App() {
   );
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isCompareOpen, setIsCompareOpen] = useState(false);
+  const [customStartups, setCustomStartups] = useState<StartupTeardown[]>(() =>
+    loadStored<StartupTeardown[]>('ai_universe_custom_startups', [])
+  );
+  const [isAddStartupOpen, setIsAddStartupOpen] = useState(false);
+  const [isSyncOpen, setIsSyncOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState<Set<string>>(() => new Set(loadStored<string[]>('ai_universe_bookmarks', [])));
   const [watchlist, setWatchlist] = useState<string[]>(() =>
     loadStored<string[]>('ai_universe_watchlist', ['agents', 'mcp', 'rlhf', 'robotics', 'reasoning', 'open-weight'])
@@ -379,6 +386,7 @@ export default function App() {
   useEffect(() => { saveStored('ai_universe_watched_repos', watchedRepos); }, [watchedRepos]);
   useEffect(() => { saveStored('ai_universe_inner_circle', [...innerCircle]); }, [innerCircle]);
   useEffect(() => { saveStored('ai_universe_track_logs', trackBuildLogs); }, [trackBuildLogs]);
+  useEffect(() => { saveStored('ai_universe_custom_startups', customStartups); }, [customStartups]);
 
   // Hydrate tray & deep links (?handles=, ?tab=, ?startup=, ?track=, ?person=) on mount
   useEffect(() => {
@@ -454,6 +462,7 @@ export default function App() {
           if (Array.isArray(s.watchedRepos) && s.watchedRepos.length > 0) setWatchedRepos(s.watchedRepos);
           if (Array.isArray(s.innerCircle)) setInnerCircle(new Set(s.innerCircle));
           if (s.trackBuildLogs && typeof s.trackBuildLogs === 'object') setTrackBuildLogs(s.trackBuildLogs);
+          if (Array.isArray(s.customStartups)) setCustomStartups(s.customStartups);
           diskHydratedRef.current = true;
           setDiskSyncStatus('saved');
         } else {
@@ -480,6 +489,7 @@ export default function App() {
               watchedRepos,
               innerCircle: [...innerCircle],
               trackBuildLogs,
+              customStartups,
             }),
           })
             .then(r => { if (active) setDiskSyncStatus(r.ok ? 'saved' : 'offline'); })
@@ -525,6 +535,7 @@ export default function App() {
           watchedRepos,
           innerCircle: [...innerCircle],
           trackBuildLogs,
+          customStartups,
         }),
       })
         .then(r => setDiskSyncStatus(r.ok ? 'saved' : 'offline'))
@@ -532,7 +543,7 @@ export default function App() {
     }, 400);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, tray, followed, notes, customItems, bookmarks, watchlist, savedLists, studiedStartups, completedMilestones, lastCaughtUpAt, watchedRepos, innerCircle, trackBuildLogs]);
+  }, [viewMode, tray, followed, notes, customItems, bookmarks, watchlist, savedLists, studiedStartups, completedMilestones, lastCaughtUpAt, watchedRepos, innerCircle, trackBuildLogs, customStartups]);
 
   useEffect(() => {
     const isOpen = Boolean(detailItem || detailStartup || detailTrack || isAddOpen);
@@ -602,6 +613,8 @@ export default function App() {
         searchInputRef.current?.focus();
       } else if (e.key === 'Escape') {
         if (isPaletteOpen) setIsPaletteOpen(false);
+        else if (isSyncOpen) setIsSyncOpen(false);
+        else if (isAddStartupOpen) setIsAddStartupOpen(false);
         else if (isCompareOpen) setIsCompareOpen(false);
         else if (detailItem) setDetailItem(null);
         else if (detailStartup) setDetailStartup(null);
@@ -895,11 +908,24 @@ export default function App() {
     showToast(`Added ${startup.name} founders (${startup.founderHandles.length}) to tray`);
   };
 
+  const allStartups = useMemo(() => [...customStartups, ...baseStartups], [customStartups]);
+
   const startupsById = useMemo(() => {
     const map: Record<string, StartupTeardown> = {};
-    baseStartups.forEach(s => { map[s.id] = s; });
+    allStartups.forEach(s => { map[s.id] = s; });
     return map;
-  }, []);
+  }, [allStartups]);
+
+  const handleAddCustomStartup = (entry: StartupTeardown) => {
+    setCustomStartups(prev => [entry, ...prev]);
+    showToast(`Added "${entry.name}" to Startups & Stacks`);
+  };
+
+  const handleDeleteCustomStartup = (id: string) => {
+    setCustomStartups(prev => prev.filter(s => s.id !== id));
+    setCompareIds(prev => prev.filter(x => x !== id));
+    showToast('Removed custom startup');
+  };
 
   const tracksById = useMemo(() => {
     const map: Record<string, BuilderTrack> = {};
@@ -1208,24 +1234,45 @@ export default function App() {
     );
   };
 
+  const buildWorkspacePayload = () => ({
+    version: 5,
+    exportedAt: new Date().toISOString(),
+    tray: [...tray],
+    followed: [...followed],
+    notes,
+    customItems,
+    bookmarks: [...bookmarks],
+    watchlist,
+    savedLists,
+    studiedStartups: [...studiedStartups],
+    completedMilestones,
+    lastCaughtUpAt,
+    watchedRepos,
+    innerCircle: [...innerCircle],
+    trackBuildLogs,
+    customStartups,
+  });
+
+  const restoreWorkspacePayload = (data: Record<string, any>) => {
+    if (Array.isArray(data.tray)) setTray(new Set(data.tray));
+    if (Array.isArray(data.followed)) setFollowed(new Set(data.followed));
+    if (data.notes && typeof data.notes === 'object') setNotes(data.notes);
+    if (data.customItems && typeof data.customItems === 'object') setCustomItems(data.customItems);
+    if (Array.isArray(data.bookmarks)) setBookmarks(new Set(data.bookmarks));
+    if (Array.isArray(data.watchlist)) setWatchlist(data.watchlist);
+    if (data.savedLists && typeof data.savedLists === 'object') setSavedLists(data.savedLists);
+    if (Array.isArray(data.studiedStartups)) setStudiedStartups(new Set(data.studiedStartups));
+    if (data.completedMilestones && typeof data.completedMilestones === 'object') setCompletedMilestones(data.completedMilestones);
+    if (typeof data.lastCaughtUpAt === 'string' || data.lastCaughtUpAt === null) setLastCaughtUpAt(data.lastCaughtUpAt);
+    if (Array.isArray(data.watchedRepos) && data.watchedRepos.length > 0) setWatchedRepos(data.watchedRepos);
+    if (Array.isArray(data.innerCircle)) setInnerCircle(new Set(data.innerCircle));
+    if (data.trackBuildLogs && typeof data.trackBuildLogs === 'object') setTrackBuildLogs(data.trackBuildLogs);
+    if (Array.isArray(data.customStartups)) setCustomStartups(data.customStartups);
+    showToast('Restored workspace state');
+  };
+
   const handleExportBackup = () => {
-    const payload = {
-      version: 4,
-      exportedAt: new Date().toISOString(),
-      tray: [...tray],
-      followed: [...followed],
-      notes,
-      customItems,
-      bookmarks: [...bookmarks],
-      watchlist,
-      savedLists,
-      studiedStartups: [...studiedStartups],
-      completedMilestones,
-      lastCaughtUpAt,
-      watchedRepos,
-      innerCircle: [...innerCircle],
-      trackBuildLogs,
-    };
+    const payload = buildWorkspacePayload();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1243,20 +1290,7 @@ export default function App() {
     reader.onload = () => {
       try {
         const data = JSON.parse(String(reader.result));
-        if (Array.isArray(data.tray)) setTray(new Set(data.tray));
-        if (Array.isArray(data.followed)) setFollowed(new Set(data.followed));
-        if (data.notes && typeof data.notes === 'object') setNotes(data.notes);
-        if (data.customItems && typeof data.customItems === 'object') setCustomItems(data.customItems);
-        if (Array.isArray(data.bookmarks)) setBookmarks(new Set(data.bookmarks));
-        if (Array.isArray(data.watchlist)) setWatchlist(data.watchlist);
-        if (data.savedLists && typeof data.savedLists === 'object') setSavedLists(data.savedLists);
-        if (Array.isArray(data.studiedStartups)) setStudiedStartups(new Set(data.studiedStartups));
-        if (data.completedMilestones && typeof data.completedMilestones === 'object') setCompletedMilestones(data.completedMilestones);
-        if (typeof data.lastCaughtUpAt === 'string' || data.lastCaughtUpAt === null) setLastCaughtUpAt(data.lastCaughtUpAt);
-        if (Array.isArray(data.watchedRepos) && data.watchedRepos.length > 0) setWatchedRepos(data.watchedRepos);
-        if (Array.isArray(data.innerCircle)) setInnerCircle(new Set(data.innerCircle));
-        if (data.trackBuildLogs && typeof data.trackBuildLogs === 'object') setTrackBuildLogs(data.trackBuildLogs);
-        showToast('Restored workspace from JSON backup');
+        restoreWorkspacePayload(data);
       } catch {
         showToast('Invalid backup JSON file');
       }
@@ -1383,6 +1417,14 @@ export default function App() {
               <span className={`w-1.5 h-1.5 rounded-full ${diskSyncStatus === 'saved' ? 'bg-emerald-400' : diskSyncStatus === 'saving' ? 'bg-amber-400 animate-pulse' : 'bg-slate-500'}`}></span>
               <span className="hidden sm:inline">{diskSyncStatus === 'saved' ? 'Disk' : diskSyncStatus === 'saving' ? 'Saving' : 'Local'}</span>
             </span>
+            <button
+              type="button"
+              onClick={() => setIsSyncOpen(true)}
+              title="Multi-device private GitHub Gist Sync"
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 font-sans text-xs transition-colors"
+            >
+              ☁ Sync
+            </button>
             <button onClick={() => setIsAddOpen(true)} className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-neon-blue hover:bg-blue-600 text-white font-sans font-semibold transition-colors shadow-sm">
               + Add
             </button>
@@ -1715,7 +1757,7 @@ export default function App() {
         {/* Main Content: Wing A (People | Live Feed) OR Wing B (Startups & Stacks | Builder Tracks) */}
         {tab === 'startups' ? (
           <StartupsView
-            startups={baseStartups}
+            startups={allStartups}
             search={search}
             viewMode={viewMode}
             studiedStartups={studiedStartups}
@@ -1728,6 +1770,7 @@ export default function App() {
             onToggleCompare={handleToggleCompare}
             onOpenCompare={() => setIsCompareOpen(true)}
             onClearCompare={() => setCompareIds([])}
+            onOpenAddStartup={() => setIsAddStartupOpen(true)}
           />
         ) : tab === 'tracks' ? (
           <BuilderTracksView
@@ -2480,7 +2523,7 @@ export default function App() {
         isOpen={isPaletteOpen}
         onClose={() => setIsPaletteOpen(false)}
         people={allEntities}
-        startups={baseStartups}
+        startups={allStartups}
         tracks={baseTracks}
         onSwitchTab={t => { setSearch(''); setTab(t); }}
         onOpenPerson={openPersonCrossWing}
@@ -2508,6 +2551,30 @@ export default function App() {
             relatedTracks={detailStartup.relatedTrackIds.map(id => tracksById[id]).filter(Boolean)}
             onOpenTrack={openTrackCrossWing}
             onCopyLink={handleCopyDeepLink}
+            onDeleteCustom={handleDeleteCustomStartup}
+          />
+        </Suspense>
+      )}
+
+      {/* Ingest Custom Startup Modal (Lazy Loaded) */}
+      {isAddStartupOpen && (
+        <Suspense fallback={null}>
+          <AddStartupModal
+            onClose={() => setIsAddStartupOpen(false)}
+            onAdd={handleAddCustomStartup}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
+
+      {/* Multi-Device GitHub Gist Sync Modal (Lazy Loaded) */}
+      {isSyncOpen && (
+        <Suspense fallback={null}>
+          <GistSyncModal
+            onClose={() => setIsSyncOpen(false)}
+            getWorkspacePayload={buildWorkspacePayload}
+            onRestorePayload={restoreWorkspacePayload}
+            onShowToast={showToast}
           />
         </Suspense>
       )}

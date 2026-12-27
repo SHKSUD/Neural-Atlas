@@ -16,6 +16,7 @@ interface StartupsViewProps {
   onToggleCompare?: (id: string) => void;
   onOpenCompare?: () => void;
   onClearCompare?: () => void;
+  onOpenAddStartup?: () => void;
 }
 
 const COHORT_FILTERS = ['All', 'YC', 'Peak XV', 'Frontier Seed'] as const;
@@ -48,6 +49,7 @@ export const StartupsView: React.FC<StartupsViewProps> = ({
   onToggleCompare,
   onOpenCompare,
   onClearCompare,
+  onOpenAddStartup,
 }) => {
   const [cohortFilter, setCohortFilter] = useState<(typeof COHORT_FILTERS)[number]>('All');
   const [categoryFilter, setCategoryFilter] = useState<'All' | StartupCategory>('All');
@@ -174,17 +176,28 @@ export const StartupsView: React.FC<StartupsViewProps> = ({
               );
             })}
           </div>
-          <button
-            type="button"
-            onClick={() => setHideStudied(!hideStudied)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-              hideStudied
-                ? 'bg-emerald-900/40 text-emerald-300 border-emerald-700'
-                : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
-            }`}
-          >
-            {hideStudied ? '✓ Hiding Studied' : `Hide Studied (${studiedStartups.size})`}
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onOpenAddStartup && (
+              <button
+                type="button"
+                onClick={onOpenAddStartup}
+                className="px-3 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 text-violet-200 border border-violet-500/60 text-xs font-semibold whitespace-nowrap transition-colors"
+              >
+                + Add Startup
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setHideStudied(!hideStudied)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                hideStudied
+                  ? 'bg-emerald-900/40 text-emerald-300 border-emerald-700'
+                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+              }`}
+            >
+              {hideStudied ? '✓ Hiding Studied' : `Hide Studied (${studiedStartups.size})`}
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-right pr-8 pb-1">
