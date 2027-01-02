@@ -1246,7 +1246,7 @@ export default function App() {
   return (
     <>
       {toast && (
-        <div role="status" aria-live="polite" className="fixed bottom-20 right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900/95 border border-neon-blue/60 text-white text-xs font-medium shadow-2xl flex items-center gap-2.5 whitespace-nowrap max-w-[90vw]">
+        <div role="status" aria-live="polite" className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900/95 border border-neon-blue/60 text-white text-xs font-medium shadow-2xl flex items-center gap-2.5 whitespace-nowrap max-w-[90vw]">
           <span className="w-2 h-2 rounded-full bg-neon-blue animate-ping shrink-0"></span>
           <span className="truncate">{toast}</span>
           {toastUndo && (
@@ -1266,8 +1266,8 @@ export default function App() {
       )}
 
       {/* Top Header (Sticky on Tablet/Desktop only to preserve mobile viewport) */}
-      <header className="glass-panel md:sticky md:top-0 z-40 border-b border-slate-800/90">
-        <div className="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap justify-between items-center gap-2">
+      <header className="glass-panel md:sticky md:top-0 z-40 border-b border-slate-800/90 pt-[env(safe-area-inset-top)]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] py-2.5 flex flex-wrap justify-between items-center gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-neon-blue via-neon-purple to-amber-500 flex items-center justify-center font-extrabold text-xs text-white shadow-[0_0_18px_rgba(59,130,246,0.45)]">
               NA
@@ -1330,26 +1330,28 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsSyncOpen(true)}
+              aria-label="Multi-device private GitHub Gist Sync"
               title="Multi-device private GitHub Gist Sync"
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 font-sans text-xs transition-colors"
+              className="inline-flex items-center justify-center gap-1 min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 font-sans text-xs transition-colors"
             >
-              ☁ Sync
+              <span>☁</span>
+              <span className="hidden sm:inline">Sync</span>
             </button>
-            <button onClick={() => setIsAddOpen(true)} className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-neon-blue hover:bg-blue-600 text-white font-sans font-semibold transition-colors shadow-sm">
+            <button onClick={() => setIsAddOpen(true)} className="px-2.5 sm:px-3 py-1.5 min-h-[34px] sm:min-h-0 rounded-lg bg-neon-blue hover:bg-blue-600 text-white font-sans font-semibold transition-colors shadow-sm">
               + Add
             </button>
             <button
               onClick={handleExportBackup}
               aria-label="Export workspace JSON backup"
               title="Export workspace JSON backup"
-              className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 font-sans text-xs transition-colors"
+              className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[30px] sm:min-h-[30px] px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 font-sans text-xs transition-colors"
             >
               <DownloadIcon className="w-3.5 h-3.5" />
             </button>
             <label
               aria-label="Restore workspace from JSON backup"
               title="Restore workspace from JSON backup"
-              className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 font-sans text-xs transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[30px] sm:min-h-[30px] px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 font-sans text-xs transition-colors cursor-pointer"
             >
               <UploadIcon className="w-3.5 h-3.5" />
               <input type="file" accept=".json" onChange={handleImportBackup} className="hidden" />
@@ -1358,7 +1360,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className={`flex-grow max-w-7xl mx-auto px-4 py-3.5 w-full transition-[padding] duration-200 ${isTrayOpen ? 'pb-80' : 'pb-24'}`}>
+      <main className={`flex-grow max-w-7xl mx-auto px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] py-3.5 w-full transition-[padding] duration-200 ${isTrayOpen ? 'pb-[calc(20rem+env(safe-area-inset-bottom))]' : 'pb-[calc(6rem+env(safe-area-inset-bottom))]'}`}>
         {/* Live Pulse Ticker Strip on People Tab */}
         {tab === 'people' && latestHeadline && (
           <div className="mb-2.5 px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800/90 flex items-center justify-between gap-2 text-xs">
@@ -2097,8 +2099,8 @@ export default function App() {
 
       {/* Detail, Live Mentions & Notes Modal */}
       {detailItem && (
-        <div role="dialog" aria-modal="true" aria-label={`${detailItem.name} details`} className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setDetailItem(null)}>
-          <div ref={modalRef} onKeyDown={handleModalKeyDown} className="glass-panel bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div role="dialog" aria-modal="true" aria-label={`${detailItem.name} details`} className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]" onClick={() => setDetailItem(null)}>
+          <div ref={modalRef} onKeyDown={handleModalKeyDown} className="glass-panel bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto overscroll-contain" onClick={e => e.stopPropagation()}>
             <div className="flex justify-between items-start mb-4">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-sm text-neon-blue">
@@ -2359,8 +2361,8 @@ export default function App() {
 
       {/* Add Custom Profile Modal */}
       {isAddOpen && (
-        <div role="dialog" aria-modal="true" aria-label="Add Custom Profile" className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setIsAddOpen(false)}>
-          <div ref={modalRef} onKeyDown={handleModalKeyDown} className="max-w-md w-full" onClick={e => e.stopPropagation()}>
+        <div role="dialog" aria-modal="true" aria-label="Add Custom Profile" className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]" onClick={() => setIsAddOpen(false)}>
+          <div ref={modalRef} onKeyDown={handleModalKeyDown} className="max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl" onClick={e => e.stopPropagation()}>
           <form onSubmit={handleAddProfile} className="glass-panel bg-slate-900 border border-slate-700 rounded-2xl w-full p-6 shadow-2xl space-y-4">
             <div className="flex justify-between items-center">
               <h2 className="text-lg font-bold text-white">Add Custom Profile</h2>

@@ -1,0 +1,24 @@
+{
+  "name": "Neural Atlas — AI People, Labs & Live Signals",
+  "short_name": "Neural Atlas",
+  "description": "Two-Wing AI Builder Hub: Connect & Pulse + Startups, Stacks & Builder Tracks.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

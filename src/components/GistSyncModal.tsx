@@ -115,11 +115,11 @@ export const GistSyncModal: React.FC<GistSyncModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="GitHub Gist Cloud Sync"
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onClick={onClose}
     >
       <div
-        className="glass-panel bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4"
+        className="glass-panel bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto overscroll-contain space-y-4"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex justify-between items-start gap-2">

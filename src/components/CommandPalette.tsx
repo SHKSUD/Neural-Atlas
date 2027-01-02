@@ -138,7 +138,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Cross-wing command palette"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center pt-[12vh] p-4"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center pt-[max(2rem,10dvh)] p-3 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -161,7 +161,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           </kbd>
         </div>
 
-        <div className="max-h-[55vh] overflow-y-auto p-2 space-y-0.5">
+        <div className="max-h-[55dvh] overflow-y-auto overscroll-contain p-2 space-y-0.5">
           {filtered.length === 0 ? (
             <p className="text-xs text-slate-400 text-center py-8">No matching results for “{query}”.</p>
           ) : (

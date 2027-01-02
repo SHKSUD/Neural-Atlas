@@ -52,12 +52,12 @@ export const CustomTray: React.FC<CustomTrayProps> = ({
 
   if (isEmpty && !isTrayOpen) {
     return (
-      <div className="fixed bottom-4 right-4 z-40">
+      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40">
         <button
           type="button"
           onClick={() => setIsTrayOpen(true)}
           aria-label="Open Custom X List Tray and Saved Lists"
-          className="glass-panel px-3.5 py-2 rounded-full border border-slate-700 hover:border-neon-blue/60 shadow-xl text-xs font-medium text-slate-200 hover:text-white flex items-center gap-2 transition-all"
+          className="glass-panel px-3.5 py-2.5 sm:py-2 rounded-full border border-slate-700 hover:border-neon-blue/60 shadow-xl text-xs font-medium text-slate-200 hover:text-white flex items-center gap-2 transition-all"
         >
           <LayersTrayIcon className="w-3.5 h-3.5 text-neon-blue shrink-0" />
           <span>X Tray</span>
@@ -73,7 +73,7 @@ export const CustomTray: React.FC<CustomTrayProps> = ({
   }
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 p-2.5 sm:p-4">
+    <div className="fixed bottom-0 left-0 right-0 z-40 p-2.5 sm:p-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))]">
       <div className="max-w-5xl mx-auto glass-panel rounded-2xl border border-slate-700 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 bg-slate-800/90 gap-2">
           <button
