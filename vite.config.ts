@@ -358,7 +358,28 @@ function localStatePlugin(): Plugin {
   };
 }
 
+function pwaVersionPlugin(): Plugin {
+  const buildId = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 12);
+  return {
+    name: 'pwa-version-stamp',
+    apply: 'build',
+    closeBundle() {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      const swPath = path.join(distDir, 'sw.js');
+      if (fs.existsSync(swPath)) {
+        const sw = fs.readFileSync(swPath, 'utf8').replace('__BUILD_ID__', buildId);
+        fs.writeFileSync(swPath, sw, 'utf8');
+      }
+      fs.writeFileSync(
+        path.join(distDir, 'version.json'),
+        JSON.stringify({ version: buildId, builtAt: new Date().toISOString() }, null, 2),
+        'utf8'
+      );
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), liveFeedsPlugin(), localStatePlugin()],
+  plugins: [react(), liveFeedsPlugin(), localStatePlugin(), pwaVersionPlugin()],
 })
